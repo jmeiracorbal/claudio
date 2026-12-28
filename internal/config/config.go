@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -83,15 +84,65 @@ func (c *Config) Save() error {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("creating config dir: %w", err)
 	}
-	path, err := Path()
-	if err != nil {
-		return err
-	}
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0600)
+	return writeAtomic(filepath.Join(dir, ConfigFile), data)
+}
+
+// writeAtomic publishes a complete file with a same-directory rename. Errors
+// before the rename leave the previous file intact. A directory sync failure
+// after the rename is reported explicitly: the new file is already visible.
+func writeAtomic(path string, data []byte) (err error) {
+	dir := filepath.Dir(path)
+	parent, err := os.Open(dir)
+	if err != nil {
+		return fmt.Errorf("opening config directory: %w", err)
+	}
+	defer func() {
+		if closeErr := parent.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("closing config directory: %w", closeErr))
+		}
+	}()
+
+	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+"-*")
+	if err != nil {
+		return fmt.Errorf("creating temporary config: %w", err)
+	}
+	closed, published := false, false
+	defer func() {
+		if !closed {
+			if closeErr := f.Close(); closeErr != nil {
+				err = errors.Join(err, fmt.Errorf("closing temporary config: %w", closeErr))
+			}
+		}
+		if !published {
+			if removeErr := os.Remove(f.Name()); removeErr != nil && !os.IsNotExist(removeErr) {
+				err = errors.Join(err, fmt.Errorf("removing temporary config: %w", removeErr))
+			}
+		}
+	}()
+
+	if _, err := f.Write(data); err != nil {
+		return fmt.Errorf("writing temporary config: %w", err)
+	}
+	if err := f.Sync(); err != nil {
+		return fmt.Errorf("syncing temporary config: %w", err)
+	}
+	closeErr := f.Close()
+	closed = true
+	if closeErr != nil {
+		return fmt.Errorf("closing temporary config: %w", closeErr)
+	}
+	if err := os.Rename(f.Name(), path); err != nil {
+		return fmt.Errorf("replacing config: %w", err)
+	}
+	published = true
+	if err := parent.Sync(); err != nil {
+		return fmt.Errorf("config replaced but directory sync failed: %w", err)
+	}
+	return nil
 }
 
 func (c *Config) ProfileConfigDir(name string) (string, error) {
