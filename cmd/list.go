@@ -29,10 +29,7 @@ func runList(_ *cobra.Command, _ []string) error {
 		return nil
 	}
 
-	active, _, err := resolver.Resolve(cfg)
-	if err != nil {
-		return err
-	}
+	active, _, routeErr := resolver.Resolve(cfg)
 
 	names := make([]string, 0, len(cfg.Profiles))
 	for n := range cfg.Profiles {
@@ -40,15 +37,13 @@ func runList(_ *cobra.Command, _ []string) error {
 	}
 	sort.Strings(names)
 
-	maxLen := 4
+	maxLen, maxID := 4, 2
 	for _, n := range names {
-		if len(n) > maxLen {
-			maxLen = len(n)
-		}
+		maxLen = max(maxLen, len(n))
+		maxID = max(maxID, len(cfg.Profiles[n].ID))
 	}
 
-	fmt.Printf("  %-*s  %-8s  %s\n", maxLen, "NAME", "STATUS", "ACTIVE")
-	fmt.Printf("  %-*s  %-8s  %s\n", maxLen, "----", "------", "------")
+	fmt.Printf("  %-*s  %-*s  %-8s  %-6s  %s\n", maxLen, "NAME", maxID, "ID", "STATUS", "ACTIVE", "CONFIG")
 	for _, n := range names {
 		p := cfg.Profiles[n]
 		dir := config.ExpandPath(p.ConfigDir)
@@ -57,7 +52,7 @@ func runList(_ *cobra.Command, _ []string) error {
 		if n == active {
 			marker = "*"
 		}
-		fmt.Printf("  %-*s  %-8s  %s\n", maxLen, n, status, marker)
+		fmt.Printf("  %-*s  %-*s  %-8s  %-6s  %s\n", maxLen, n, maxID, p.ID, status, marker, dir)
 	}
-	return nil
+	return routeErr
 }

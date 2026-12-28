@@ -32,8 +32,14 @@ func runCreate(_ *cobra.Command, args []string) error {
 		return err
 	}
 
-	cfg, _ := config.Load()
-	dir, _ := cfg.ProfileConfigDir(name)
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	dir, err := cfg.ProfileConfigDir(name)
+	if err != nil {
+		return err
+	}
 
 	fmt.Printf("Profile %q created.\n", name)
 	fmt.Printf("  config dir: %s\n", dir)

@@ -3,9 +3,9 @@ package profile
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/jmeiracorbal/claudio/internal/config"
 )
@@ -58,24 +58,28 @@ func Remove(name string) error {
 		return fmt.Errorf("profile %q not found", name)
 	}
 
-	dir := config.ExpandPath(p.ConfigDir)
-	removePath := dir
-
-	// Profiles created by claudio use a wrapper directory
-	// ~/.claudio/profiles/<name>/. Remove the complete wrapper so deleting a
-	// profile does not leave an empty directory behind. Custom/legacy config
-	// paths are limited to their configured directory.
+	dir := filepath.Clean(config.ExpandPath(p.ConfigDir))
 	root, err := config.Dir()
 	if err != nil {
 		return err
 	}
-	wrapper := filepath.Dir(filepath.Clean(dir))
-	if filepath.Base(dir) == "claude" && filepath.Dir(wrapper) == filepath.Join(root, "profiles") {
-		removePath = wrapper
-	}
-
-	if err := os.RemoveAll(removePath); err != nil {
+	wrapper := filepath.Dir(dir)
+	managed := filepath.Base(dir) == "claude" && filepath.Dir(wrapper) == filepath.Join(root, "profiles")
+	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("removing profile directory: %w", err)
+	}
+	// The storage slot belongs to the original allocation, not the current
+	// display name. Only remove an empty wrapper; never delete sibling data.
+	if managed {
+		entries, err := os.ReadDir(wrapper)
+		if err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("reading profile wrapper: %w", err)
+		}
+		if err == nil && len(entries) == 0 {
+			if err := os.Remove(wrapper); err != nil {
+				return fmt.Errorf("removing empty profile wrapper: %w", err)
+			}
+		}
 	}
 	delete(cfg.Profiles, name)
 	kept := cfg.Rules[:0]
@@ -131,6 +135,22 @@ func Allocate(cfg *config.Config, name string) (config.Profile, error) {
 	if err != nil {
 		return config.Profile{}, err
 	}
+	if info, err := os.Lstat(root); err == nil && !info.IsDir() {
+		return config.Profile{}, fmt.Errorf("profiles root is not a real directory: %s", root)
+	} else if err != nil && !os.IsNotExist(err) {
+		return config.Profile{}, err
+	}
+	registered := make([]string, 0, len(cfg.Profiles))
+	for _, other := range cfg.Profiles {
+		otherDir, err := config.CanonicalPath(other.ConfigDir)
+		if err != nil {
+			return config.Profile{}, err
+		}
+		if config.PathContains(otherDir, rootReal) {
+			return config.Profile{}, fmt.Errorf("profile storage root overlaps registered directory %s", otherDir)
+		}
+		registered = append(registered, otherDir)
+	}
 	for i := 0; ; i++ {
 		slot := name
 		if i > 0 {
@@ -145,28 +165,10 @@ func Allocate(cfg *config.Config, name string) (config.Profile, error) {
 			return config.Profile{}, fmt.Errorf("profile storage path is linked: %s", dir)
 		}
 		occupied := false
-		for _, other := range cfg.Profiles {
-			otherDir, err := config.CanonicalPath(other.ConfigDir)
-			if err != nil {
-				return config.Profile{}, err
-			}
-			rel, err := filepath.Rel(filepath.Dir(real), otherDir)
-			if err != nil {
-				return config.Profile{}, err
-			}
-			back, err := filepath.Rel(otherDir, filepath.Dir(real))
-			if err != nil {
-				return config.Profile{}, err
-			}
-			inside := func(rel string) bool {
-				return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-			}
-			if inside(rel) {
+		for _, otherDir := range registered {
+			if config.PathsOverlap(filepath.Dir(real), otherDir) {
 				occupied = true
 				break
-			}
-			if inside(back) {
-				return config.Profile{}, fmt.Errorf("profile storage root overlaps registered directory %s", otherDir)
 			}
 		}
 		if occupied {
@@ -176,7 +178,14 @@ func Allocate(cfg *config.Config, name string) (config.Profile, error) {
 		if err != nil {
 			return config.Profile{}, err
 		}
-		return config.Profile{ID: id, ConfigDir: dir}, nil
+		candidate := config.Profile{ID: id, ConfigDir: dir}
+		next := *cfg
+		next.Profiles = maps.Clone(cfg.Profiles)
+		next.Profiles[name] = candidate
+		if err := next.Validate(); err != nil {
+			return config.Profile{}, err
+		}
+		return candidate, nil
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -67,12 +68,17 @@ func CanonicalPath(path string) (string, error) {
 	return filepath.Join(parent, filepath.Base(path)), nil
 }
 
-func pathsOverlap(a, b string) bool {
-	contains := func(parent, child string) bool {
-		rel, err := filepath.Rel(parent, child)
-		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+func PathContains(parent, child string) bool {
+	// Reject ambiguous casing conservatively on macOS, including missing paths.
+	if runtime.GOOS == "darwin" {
+		parent, child = strings.ToLower(parent), strings.ToLower(child)
 	}
-	return contains(a, b) || contains(b, a)
+	rel, err := filepath.Rel(parent, child)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func PathsOverlap(a, b string) bool {
+	return PathContains(a, b) || PathContains(b, a)
 }
 
 func (c *Config) Validate() error {
@@ -81,6 +87,14 @@ func (c *Config) Validate() error {
 	}
 	if c.Profiles == nil {
 		return fmt.Errorf("missing profiles map")
+	}
+	registry, err := Dir()
+	if err != nil {
+		return err
+	}
+	registry, err = CanonicalPath(registry)
+	if err != nil {
+		return err
 	}
 	ids := make(map[string]string, len(c.Profiles))
 	dirs := make(map[string]string, len(c.Profiles))
@@ -99,8 +113,16 @@ func (c *Config) Validate() error {
 		if err != nil {
 			return fmt.Errorf("profile %q: %w", name, err)
 		}
+		if PathsOverlap(dir, filepath.Join(registry, ConfigFile)) {
+			return fmt.Errorf("profile %q overlaps the configuration registry", name)
+		}
+		if info, err := os.Stat(dir); err == nil && !info.IsDir() {
+			return fmt.Errorf("profile %q is not a directory: %s", name, dir)
+		} else if err != nil && !os.IsNotExist(err) {
+			return err
+		}
 		for other, previous := range dirs {
-			if pathsOverlap(dir, previous) {
+			if PathsOverlap(dir, previous) {
 				return fmt.Errorf("profiles %q and %q have overlapping directories", other, name)
 			}
 			a, aErr := os.Stat(dir)
