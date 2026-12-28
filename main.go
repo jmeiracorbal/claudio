@@ -28,7 +28,11 @@ func main() {
 		profileName := os.Args[1]
 		if !isSubcommand(profileName) && !isFlag(profileName) {
 			cfg, err := config.Load()
-			if err == nil {
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "claudio:", err)
+				os.Exit(1)
+			}
+			{
 				if p, ok := cfg.Profiles[profileName]; ok {
 					configDir := config.ExpandPath(p.ConfigDir)
 					claudeArgs := os.Args[2:]
@@ -66,7 +70,7 @@ func isSubcommand(s string) bool {
 	subcommands := []string{
 		"create", "list", "ls", "current", "manage",
 		"run", "exec", "login", "remove", "rm", "delete",
-		"rename", "switch", "pin", "unpin", "doctor",
+		"rename", "switch", "pin", "unpin", "doctor", "migrate", "copy", "restore",
 		"model", "status", "help", "completion",
 	}
 	for _, c := range subcommands {

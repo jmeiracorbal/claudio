@@ -5,13 +5,13 @@ description: Use whenever the user wants to install, add or configure anything t
 
 # Installing into claudio profiles
 
-claudio runs Claude with `CLAUDE_CONFIG_DIR=~/.claudio/profiles/<name>/claude`. Each profile has its own MCP servers, skills, plugins, hooks and global `CLAUDE.md`. Anything written to `~/.claude` or `~/.claude.json` only affects the local installation, not any profile.
+claudio runs Claude with `CLAUDE_CONFIG_DIR` set to the registered profile directory. The directory is stable even if the display name changes. Each profile has its own MCP servers, skills, plugins, hooks and global `CLAUDE.md`. Anything written to `~/.claude` or `~/.claude.json` only affects the local installation, not any profile.
 
 ## 1. Find the target profile
 
 ```bash
-echo "$CLAUDE_CONFIG_DIR"   # ~/.claudio/profiles/<name>/claude → current profile is <name>
-claudio list                # all profiles
+echo "$CLAUDE_CONFIG_DIR"   # current Claude configuration directory
+claudio list                # match the directory to the profile's display name
 ```
 
 The target is the profile the user names. If they name none, it is the current profile; say which one before installing. If the user wants it in several profiles, repeat the command per profile.
@@ -39,7 +39,7 @@ Third-party installers reach a profile only if they honor `CLAUDE_CONFIG_DIR`. A
 
 ```bash
 claudio <profile> mcp list
-ls ~/.claudio/profiles/<profile>/claude/skills
+claudio exec <profile> -- sh -c 'ls "$CLAUDE_CONFIG_DIR/skills"'
 ```
 
 If the installer wrote to `~/.claude` or `~/.claude.json` instead, tell the user it ignores `CLAUDE_CONFIG_DIR`, and offer the equivalent through claudio (usually `claudio <profile> mcp add ...` with the same command, args and env the installer used). Ask before editing profile files directly.

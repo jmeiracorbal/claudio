@@ -74,14 +74,18 @@ func runStatus(_ *cobra.Command, args []string) error {
 	}
 
 	render := func() error {
+		active, reason, err := resolver.ResolveEffective(cfg)
+		if err != nil {
+			return err
+		}
 		reports := probeAll(cfg, names)
 		if statusJSON {
 			return printStatusJSON(names, reports, len(args) == 1)
 		}
 		if len(args) == 1 {
-			printStatusDetail(cfg, names[0], reports[names[0]])
+			printStatusDetail(cfg, names[0], reports[names[0]], active, reason)
 		} else {
-			printStatusTable(cfg, names, reports)
+			printStatusTable(names, reports, active)
 		}
 		return nil
 	}
@@ -134,8 +138,7 @@ func printStatusJSON(names []string, reports map[string]limits.Report, single bo
 	return enc.Encode(map[string]any{"profiles": reports})
 }
 
-func printStatusTable(cfg *config.Config, names []string, reports map[string]limits.Report) {
-	active, _ := resolver.Resolve(cfg)
+func printStatusTable(names []string, reports map[string]limits.Report, active string) {
 
 	maxLen := 4
 	for _, n := range names {
@@ -181,12 +184,12 @@ func printStatusTable(cfg *config.Config, names []string, reports map[string]lim
 	}
 }
 
-func printStatusDetail(cfg *config.Config, name string, r limits.Report) {
+func printStatusDetail(cfg *config.Config, name string, r limits.Report, active, reason string) {
 	p := cfg.Profiles[name]
 	configDir := config.ExpandPath(p.ConfigDir)
 
 	header := name
-	if active, reason := resolver.ResolveEffective(cfg); active == name {
+	if active == name {
 		header += fmt.Sprintf("  (active · %s)", reason)
 	}
 	field := func(label, value string) {

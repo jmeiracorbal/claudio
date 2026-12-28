@@ -24,8 +24,8 @@ func TestValidateName(t *testing.T) {
 		name := name
 		t.Run("valid_"+name, func(t *testing.T) {
 			t.Parallel()
-			if err := ValidateName(name); err != nil {
-				t.Fatalf("ValidateName(%q) returned error: %v", name, err)
+			if err := config.ValidateName(name); err != nil {
+				t.Fatalf("config.ValidateName(%q) returned error: %v", name, err)
 			}
 		})
 	}
@@ -46,8 +46,8 @@ func TestValidateName(t *testing.T) {
 		name := name
 		t.Run("invalid_"+name, func(t *testing.T) {
 			t.Parallel()
-			if err := ValidateName(name); err == nil {
-				t.Fatalf("ValidateName(%q) unexpectedly succeeded", name)
+			if err := config.ValidateName(name); err == nil {
+				t.Fatalf("config.ValidateName(%q) unexpectedly succeeded", name)
 			}
 		})
 	}

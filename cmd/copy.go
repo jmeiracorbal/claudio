@@ -75,10 +75,11 @@ func runCopy(_ *cobra.Command, _ []string) error {
 		}
 	}
 
-	dst, err := profile.DefaultConfigDir(name)
+	p, err := profile.Allocate(cfg, name)
 	if err != nil {
 		return err
 	}
+	dst := p.ConfigDir
 	if err := os.MkdirAll(dst, 0755); err != nil {
 		return fmt.Errorf("creating profile directory: %w", err)
 	}
@@ -92,7 +93,8 @@ func runCopy(_ *cobra.Command, _ []string) error {
 		return fmt.Errorf("rewriting paths: %w", err)
 	}
 
-	cfg.Profiles[name] = config.Profile{ConfigDir: dst, OriginAccount: copyFromLocal}
+	p.OriginAccount = copyFromLocal
+	cfg.Profiles[name] = p
 	if err := cfg.Save(); err != nil {
 		return err
 	}

@@ -11,59 +11,73 @@ import (
 
 const overrideFile = ".claudio-account"
 
-// Resolve returns the profile selected by project overrides and directory rules.
-func Resolve(cfg *config.Config) (name, reason string) {
-	if name, err := projectOverride(); err == nil {
-		if _, ok := cfg.Profiles[name]; ok {
-			return name, fmt.Sprintf("project override (%s)", overrideFile)
+// Resolve selects a profile by stable identity and returns its display name.
+// Invalid pins are errors, never a reason to route to another account.
+func Resolve(cfg *config.Config) (name, reason string, err error) {
+	pin, err := ProjectOverridePath()
+	if err == nil {
+		name, err := ReadPin(cfg, pin)
+		if err != nil {
+			return "", "", err
 		}
+		return name, fmt.Sprintf("project override (%s)", overrideFile), nil
+	}
+	if !os.IsNotExist(err) {
+		return "", "", err
 	}
 
 	cwd, err := os.Getwd()
-	if err == nil {
-		for _, rule := range cfg.Rules {
-			if matchPath(rule.Path, cwd) {
-				if _, ok := cfg.Profiles[rule.Profile]; ok {
-					return rule.Profile, fmt.Sprintf("directory rule (%s)", rule.Path)
-				}
+	if err != nil {
+		return "", "", err
+	}
+	for _, rule := range cfg.Rules {
+		if matchPath(rule.Path, cwd) {
+			name, ok := cfg.ProfileName(rule.Profile)
+			if !ok {
+				return "", "", fmt.Errorf("rule %q references unknown profile identity %q", rule.Path, rule.Profile)
 			}
+			return name, fmt.Sprintf("directory rule (%s)", rule.Path), nil
 		}
 	}
-
-	return "", ""
+	return "", "", nil
 }
 
-// ResolveEffective includes the sole-profile fallback used by no-argument
-// launches and status views.
-func ResolveEffective(cfg *config.Config) (name, reason string) {
-	name, reason = Resolve(cfg)
+// ResolveEffective selects the sole profile only in the absence of a route.
+func ResolveEffective(cfg *config.Config) (name, reason string, err error) {
+	name, reason, err = Resolve(cfg)
+	if err != nil {
+		return "", "", err
+	}
 	if name == "" && len(cfg.Profiles) == 1 {
 		for only := range cfg.Profiles {
-			return only, "only profile"
+			return only, "only profile", nil
 		}
 	}
-	return name, reason
+	return name, reason, nil
 }
 
-// projectOverride looks for .claudio-account in the current dir up to the git root.
-func projectOverride() (string, error) {
-	path, err := ProjectOverridePath()
-	if err != nil {
-		return "", err
-	}
+func ReadPin(cfg *config.Config, path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("reading project pin %s: %w", path, err)
 	}
-	name := strings.TrimSpace(string(data))
-	if name == "" {
-		return "", fmt.Errorf("empty project override")
+	id := strings.TrimSpace(string(data))
+	name, ok := cfg.ProfileName(id)
+	if !ok {
+		return "", fmt.Errorf("project pin %s references unknown profile identity %q", path, id)
 	}
 	return name, nil
 }
 
-// ProjectOverridePath returns the nearest .claudio-account file, stopping at
-// the Git root to match profile resolution.
+func Pin(cfg *config.Config, dir, name string) error {
+	p, ok := cfg.Profiles[name]
+	if !ok {
+		return fmt.Errorf("profile %q not found", name)
+	}
+	return os.WriteFile(filepath.Join(dir, overrideFile), []byte(p.ID+"\n"), 0644)
+}
+
+// ProjectOverridePath finds the nearest pin up to the Git root.
 func ProjectOverridePath() (string, error) {
 	dir, err := os.Getwd()
 	if err != nil {
@@ -71,12 +85,15 @@ func ProjectOverridePath() (string, error) {
 	}
 	for {
 		path := filepath.Join(dir, overrideFile)
-		if _, err := os.Stat(path); err == nil {
+		if _, err := os.Lstat(path); err == nil {
 			return path, nil
+		} else if !os.IsNotExist(err) {
+			return "", err
 		}
-		// stop at git root
-		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
 			break
+		} else if !os.IsNotExist(err) {
+			return "", err
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
@@ -84,7 +101,7 @@ func ProjectOverridePath() (string, error) {
 		}
 		dir = parent
 	}
-	return "", fmt.Errorf("not found")
+	return "", os.ErrNotExist
 }
 
 // matchPath checks whether path falls under the given glob pattern.

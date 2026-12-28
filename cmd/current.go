@@ -21,7 +21,10 @@ func runCurrent(_ *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	name, reason := resolver.ResolveEffective(cfg)
+	name, reason, err := resolver.ResolveEffective(cfg)
+	if err != nil {
+		return err
+	}
 	if name == "" {
 		fmt.Println("No active profile — run: claudio switch")
 		return nil

@@ -64,7 +64,8 @@ claudio work
 | `claudio status [name] [--json] [--watch[=s]]` | Show plan usage limits for every profile, or one in detail |
 | `claudio pin <name>` | Pin a profile to the current directory |
 | `claudio pin unpin` | Remove the pin |
-| `claudio rename <old> <new>` | Rename a profile |
+| `claudio rename <old> <new>` | Change a profile's display name without moving its data |
+| `claudio migrate` | Upgrade an existing registry to stable profile identities |
 | `claudio remove <name>` | Delete a profile |
 | `claudio model <name>` | Show the default model for a profile |
 | `claudio model <name> <model>` | Set the default model for a profile |
@@ -97,7 +98,7 @@ If you already use Claude Code in `~/.claude`, copy it into a profile:
 claudio copy --to-profile=personal --from-local
 ```
 
-This copies the configuration of `~/.claude` and `~/.claude.json` (settings, `CLAUDE.md`, plugins, skills, hooks and MCP servers) into `~/.claudio/profiles/personal/claude/` and marks the profile as the **origin account**. History, conversations and sessions are personal data of an account, so they are copied only if you ask for them, typically when the profile will use the same account:
+This copies the configuration of `~/.claude` and `~/.claude.json` (settings, `CLAUDE.md`, plugins, skills, hooks and MCP servers) into the new profile's configuration directory and marks the profile as the **origin account**. History, conversations and sessions are personal data of an account, so they are copied only if you ask for them, typically when the profile will use the same account:
 
 ```bash
 claudio copy --to-profile=personal --from-local --with-history
@@ -161,7 +162,7 @@ When a profile has a default model set, claudio prepends `--model <model>` every
 
 ## Profiles
 
-Each profile is a fully independent Claude Code config directory under `~/.claudio/profiles/<name>/claude/`, with its own account, history, settings, plugins, skills, hooks and MCP servers. `claudio create` leaves it empty and Claude builds its layout on first launch, exactly as it does for `~/.claude`, so profiles always match the Claude Code version you run.
+Each profile is a fully independent Claude Code config directory under `~/.claudio/profiles/`, with its own account, history, settings, plugins, skills, hooks and MCP servers. `claudio create` leaves it empty and Claude builds its layout on first launch, exactly as it does for `~/.claude`, so profiles always match the Claude Code version you run.
 
 Anything you install from a profile session stays in that profile, because Claude runs with `CLAUDE_CONFIG_DIR` pointing at it:
 
@@ -221,9 +222,11 @@ cd ~/projects/client-x
 claudio pin client-x
 ```
 
-Creates `.claudio-account` in the current directory. Add it to `.gitignore` if you don't want it committed.
+Creates `.claudio-account` with the profile's stable ID in the current directory. Add it to `.gitignore` if you don't want it committed. Renaming a profile does not change its ID, configuration directory, or existing pins.
 
-You can also set path-based rules in `~/.claudio/config.json`:
+When upgrading from a version that stored only profile names, run `claudio migrate` once before using the registry. Existing names become stable IDs, so valid existing pins and rules continue to work without moving directories or modifying credentials. Invalid references must be corrected before migration.
+
+Use `claudio manage` to configure path-based rules, or use the stable ID shown by `claudio list` in the rule's `profile` field in `~/.claudio/config.json`:
 
 ```json
 {
@@ -239,6 +242,8 @@ When running `claudio` with no profile name, the resolution order is:
 1. `.claudio-account` file (walks up to the git root)
 2. Directory rules (first match)
 3. If there is one profile, use that profile; otherwise show the interactive selector
+
+A pin with an unknown ID is an error, not a route to another account. Use `claudio pin <name>` to replace it or `claudio pin unpin` to remove it.
 
 ## Settings and local `.claude` directories
 

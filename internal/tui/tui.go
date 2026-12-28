@@ -28,6 +28,7 @@ type model struct {
 	cwd       string
 	active    string
 	reason    string
+	routeErr  error
 	message   string
 	inputMode string
 	input     string
@@ -49,9 +50,9 @@ func newModel(theme Theme, ansi16 bool) (model, error) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	active, reason := resolverpkg.ResolveEffective(cfg)
+	active, reason, routeErr := resolverpkg.ResolveEffective(cfg)
 	return model{styles: NewStyles(theme, ansi16), cfg: cfg, cwd: cwd, profiles: names,
-		active: active, reason: reason, screen: "home"}, nil
+		active: active, reason: reason, routeErr: routeErr, screen: "home"}, nil
 }
 
 func (m model) Init() tea.Cmd { return nil }
@@ -72,7 +73,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 		if m.inputMode != "" {
-			return m, m.updateInput(key)
+			cmd := m.updateInput(key)
+			return m, cmd
 		}
 		if m.confirm {
 			switch key {
@@ -199,7 +201,8 @@ func (m model) activate() (tea.Model, tea.Cmd) {
 		}
 	case "projects":
 		if m.selected < len(m.cfg.Rules) {
-			m.message = "Rule: " + m.cfg.Rules[m.selected].Path + " → " + m.cfg.Rules[m.selected].Profile
+			rule := m.cfg.Rules[m.selected]
+			m.message = "Rule: " + rule.Path + " → " + m.routeName(rule.Profile)
 		}
 	case "setup":
 		m.message = "Run `claudio doctor` for the complete setup report."
@@ -228,7 +231,7 @@ type processResult struct {
 	profile string
 }
 
-func (m model) updateInput(key string) tea.Cmd {
+func (m *model) updateInput(key string) tea.Cmd {
 	switch key {
 	case "esc":
 		m.inputMode = ""
@@ -262,8 +265,8 @@ func (m model) updateInput(key string) tea.Cmd {
 				m.message = err.Error()
 			} else {
 				m.message = "Renamed " + old + " to " + name
-				m.refresh()
 			}
+			m.refresh()
 			m.inputMode = ""
 		case "rule-path":
 			path := strings.TrimSpace(m.input)
@@ -282,7 +285,7 @@ func (m model) updateInput(key string) tea.Cmd {
 				break
 			}
 			path, name := m.input, m.profiles[min(max(m.selected, 0), len(m.profiles)-1)]
-			m.cfg.Rules = append(m.cfg.Rules, config.Rule{Path: path, Profile: name})
+			m.cfg.Rules = append(m.cfg.Rules, config.Rule{Path: path, Profile: m.cfg.Profiles[name].ID})
 			if err := m.cfg.Save(); err != nil {
 				m.message = err.Error()
 			} else {
@@ -327,7 +330,7 @@ func (m *model) refresh() {
 	}
 	sort.Strings(m.profiles)
 	m.selected = min(m.selected, max(0, m.maxSelection()))
-	m.active, m.reason = resolverpkg.ResolveEffective(cfg)
+	m.active, m.reason, m.routeErr = resolverpkg.ResolveEffective(cfg)
 }
 
 func (m *model) pinSelected() {
@@ -336,7 +339,7 @@ func (m *model) pinSelected() {
 		return
 	}
 	name := m.profiles[min(max(m.selected, 0), len(m.profiles)-1)]
-	if err := os.WriteFile(filepath.Join(m.cwd, ".claudio-account"), []byte(name+"\n"), 0644); err != nil {
+	if err := resolverpkg.Pin(m.cfg, m.cwd, name); err != nil {
 		m.message = err.Error()
 	} else {
 		m.message = "Pinned this project to " + name
@@ -345,9 +348,13 @@ func (m *model) pinSelected() {
 }
 
 func (m *model) unpin() {
-	path := m.nearestPinPath()
-	if path == "" {
+	path, err := resolverpkg.ProjectOverridePath()
+	if os.IsNotExist(err) {
 		m.message = "No project pin found in this project"
+		return
+	}
+	if err != nil {
+		m.message = err.Error()
 		return
 	}
 	if err := os.Remove(path); err != nil {
@@ -531,7 +538,7 @@ func (m model) projectRouting() []string {
 			prefix = "  › "
 			style = m.styles.RowSel
 		}
-		lines = append(lines, prefix+style.Render(rule.Path)+m.styles.Muted.Render("  →  "+rule.Profile))
+		lines = append(lines, prefix+style.Render(rule.Path)+m.styles.Muted.Render("  →  "+m.routeName(rule.Profile)))
 	}
 	if end < len(m.cfg.Rules) {
 		lines = append(lines, m.styles.Faint.Render(fmt.Sprintf("  … %d more routes", len(m.cfg.Rules)-end)))
@@ -598,40 +605,39 @@ func (m model) setup() []string {
 }
 
 func (m model) resolution() string {
+	if m.routeErr != nil {
+		return m.styles.Warning.Render(m.routeErr.Error())
+	}
 	if m.active == "" {
 		return m.styles.Warning.Render("none · select a profile")
 	}
 	return m.styles.Success.Render(m.active) + m.styles.Muted.Render(" · "+m.reason)
 }
 
+func (m model) routeName(id string) string {
+	name, ok := m.cfg.ProfileName(id)
+	if !ok {
+		return "unknown profile identity " + id
+	}
+	return name
+}
+
 func (m model) pinSummary() string {
 	if m.demoFrame {
 		return "work  " + m.styles.Muted.Render("(~/projects/work)")
 	}
-	dir := m.nearestPinDir()
-	if dir != "" {
-		data, _ := os.ReadFile(filepath.Join(dir, ".claudio-account"))
-		return strings.TrimSpace(string(data)) + m.styles.Muted.Render("  ("+dir+")")
-	}
-	return m.styles.Faint.Render("not pinned")
-}
-
-func (m model) nearestPinDir() string {
 	path, err := resolverpkg.ProjectOverridePath()
+	if os.IsNotExist(err) {
+		return m.styles.Faint.Render("not pinned")
+	}
 	if err != nil {
-		return ""
+		return m.styles.Warning.Render(err.Error())
 	}
-	return filepath.Dir(path)
-}
-func (m model) nearestPinPath() string {
-	if m.demoFrame {
-		return ""
-	}
-	path, err := resolverpkg.ProjectOverridePath()
+	name, err := resolverpkg.ReadPin(m.cfg, path)
 	if err != nil {
-		return ""
+		return m.styles.Warning.Render(err.Error())
 	}
-	return path
+	return name + m.styles.Muted.Render("  ("+filepath.Dir(path)+")")
 }
 
 func (m model) inputPrompt() string {
@@ -710,8 +716,8 @@ func RenderFrame(cols, rows int, depth, themePath, screen string, selected int, 
 		return fmt.Errorf("screen must be home, launch, profiles, projects, setup or help")
 	}
 	m := model{styles: NewStyles(theme, ansi16), w: cols, h: rows, screen: screen, cwd: "~/projects/work", demoFrame: true,
-		profiles: []string{"personal", "work"}, cfg: &config.Config{Profiles: map[string]config.Profile{
-			"personal": {ConfigDir: "/home/demo/.claudio/profiles/personal/claude"}, "work": {ConfigDir: "/home/demo/.claudio/profiles/work/claude"},
+		profiles: []string{"personal", "work"}, cfg: &config.Config{Version: config.CurrentVersion, Profiles: map[string]config.Profile{
+			"personal": {ID: "personal", ConfigDir: "/home/demo/.claudio/profiles/personal/claude"}, "work": {ID: "work", ConfigDir: "/home/demo/.claudio/profiles/work/claude"},
 		}, Rules: []config.Rule{{Path: "~/projects/work/**", Profile: "work"}}}, active: "work", reason: "path rule (~/projects/work/**)"}
 	if screen == "profiles" || screen == "launch" {
 		m.selected = max(0, min(selected, len(m.profiles)-1))

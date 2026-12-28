@@ -89,8 +89,10 @@ func runDoctor(_ *cobra.Command, _ []string) error {
 
 	// active profile
 	fmt.Println()
-	active, reason := resolver.ResolveEffective(cfg)
-	if active == "" {
+	active, reason, err := resolver.ResolveEffective(cfg)
+	if err != nil {
+		fail("Active profile", "invalid route", err.Error())
+	} else if active == "" {
 		warn("Active profile", "none", "run: claudio <name> or claudio switch")
 	} else {
 		pass("Active profile", active+" ("+reason+")")
@@ -99,8 +101,14 @@ func runDoctor(_ *cobra.Command, _ []string) error {
 	// project override in the current directory or a parent up to the git root
 	cwd, _ := os.Getwd()
 	if pinPath, err := resolver.ProjectOverridePath(); err == nil {
-		data, _ := os.ReadFile(pinPath)
-		pass("Project pin", strings.TrimSpace(string(data))+" ("+filepath.Dir(pinPath)+")")
+		name, err := resolver.ReadPin(cfg, pinPath)
+		if err != nil {
+			fail("Project pin", pinPath, err.Error())
+		} else {
+			pass("Project pin", name+" ("+filepath.Dir(pinPath)+")")
+		}
+	} else if !os.IsNotExist(err) {
+		fail("Project pin", "unreadable", err.Error())
 	}
 
 	// CLAUDE_CONFIG_DIR conflict

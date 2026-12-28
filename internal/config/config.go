@@ -15,6 +15,7 @@ const (
 )
 
 type Profile struct {
+	ID            string `json:"id"`
 	ConfigDir     string `json:"configDir"`
 	DefaultModel  string `json:"defaultModel,omitempty"`
 	OriginAccount bool   `json:"origin_account,omitempty"`
@@ -26,6 +27,7 @@ type Rule struct {
 }
 
 type Config struct {
+	Version  int                `json:"version"`
 	Profiles map[string]Profile `json:"profiles"`
 	Rules    []Rule             `json:"rules,omitempty"`
 }
@@ -61,7 +63,7 @@ func Load() (*Config, error) {
 	}
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return &Config{Profiles: make(map[string]Profile)}, nil
+		return New(), nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reading config: %w", err)
@@ -70,13 +72,19 @@ func Load() (*Config, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("parsing config: %w", err)
 	}
-	if cfg.Profiles == nil {
-		cfg.Profiles = make(map[string]Profile)
+	if cfg.Version == 0 {
+		return nil, fmt.Errorf("legacy configuration; run claudio migrate")
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, err
 	}
 	return &cfg, nil
 }
 
 func (c *Config) Save() error {
+	if err := c.Validate(); err != nil {
+		return err
+	}
 	dir, err := Dir()
 	if err != nil {
 		return err
@@ -91,8 +99,7 @@ func (c *Config) Save() error {
 	return writeAtomic(filepath.Join(dir, ConfigFile), data)
 }
 
-// ErrSavePublished indicates that Save replaced config.json before encountering
-// an error. Callers must not roll back filesystem changes referenced by it.
+// ErrSavePublished means the new configuration is visible despite a later error.
 var ErrSavePublished = errors.New("configuration already published")
 
 // writeAtomic publishes a complete file with a same-directory rename. Errors
@@ -105,7 +112,6 @@ func writeAtomic(path string, data []byte) (err error) {
 			err = errors.Join(ErrSavePublished, err)
 		}
 	}()
-
 	dir := filepath.Dir(path)
 	parent, err := os.Open(dir)
 	if err != nil {

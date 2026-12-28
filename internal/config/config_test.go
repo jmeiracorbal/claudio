@@ -1,7 +1,6 @@
 package config
 
 import (
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -12,7 +11,8 @@ import (
 func TestSaveRoundTrip(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	cfg := &Config{
-		Profiles: map[string]Profile{"work": {ConfigDir: "/work/claude", DefaultModel: "sonnet", OriginAccount: true}},
+		Version: CurrentVersion,
+		Profiles: map[string]Profile{"work": {ID: "work", ConfigDir: "/work/claude", DefaultModel: "sonnet", OriginAccount: true}},
 		Rules:    []Rule{{Path: "/work/**", Profile: "work"}},
 	}
 	if err := cfg.Save(); err != nil {
@@ -73,8 +73,8 @@ func TestWriteAtomicCleansUpAfterRenameFailure(t *testing.T) {
 	if err := os.WriteFile(original, []byte("preserve"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeAtomic(path, []byte("new")); err == nil || errors.Is(err, ErrSavePublished) {
-		t.Fatalf("expected unpublished rename failure, got %v", err)
+	if err := writeAtomic(path, []byte("new")); err == nil {
+		t.Fatal("expected rename failure")
 	}
 	got, err := os.ReadFile(original)
 	if err != nil || string(got) != "preserve" {

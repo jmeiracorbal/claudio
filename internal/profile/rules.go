@@ -49,31 +49,9 @@ func LaunchSettings() (string, error) {
 // (rules [copy] rewrite_paths_in) at toDir instead. "~/" and "$HOME/"
 // spellings of fromDir are rewritten too.
 func RewritePaths(toDir, fromDir string) error {
-	edits, err := planPathRewrites(toDir, fromDir, toDir)
-	if err != nil {
-		return err
-	}
-	for _, edit := range edits {
-		if err := os.WriteFile(filepath.Join(toDir, edit.name), edit.updated, edit.mode); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-type pathRewrite struct {
-	name     string
-	original []byte
-	updated  []byte
-	mode     os.FileMode
-}
-
-// planPathRewrites reads all required changes before any file is modified.
-// root is the current location; fromDir and toDir identify the path mapping.
-func planPathRewrites(root, fromDir, toDir string) ([]pathRewrite, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	from := filepath.Clean(fromDir) + "/"
 	to := filepath.Clean(toDir) + "/"
@@ -84,31 +62,28 @@ func planPathRewrites(root, fromDir, toDir string) ([]pathRewrite, error) {
 		}
 	}
 	replacer := strings.NewReplacer(pairs...)
-	var edits []pathRewrite
 	for _, name := range rules.Copy.RewritePathsIn {
-		rel := filepath.FromSlash(name)
-		path := filepath.Join(root, rel)
-		info, err := os.Stat(path)
+		path := filepath.Join(toDir, filepath.FromSlash(name))
+		data, err := os.ReadFile(path)
 		if os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
-			return nil, err
-		}
-		if !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("rewrite target is not a regular file: %s", path)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
+			return err
 		}
 		out := replacer.Replace(string(data))
 		if out == string(data) {
 			continue
 		}
-		edits = append(edits, pathRewrite{name: rel, original: data, updated: []byte(out), mode: info.Mode().Perm()})
+		info, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, []byte(out), info.Mode().Perm()); err != nil {
+			return err
+		}
 	}
-	return edits, nil
+	return nil
 }
 
 // CopyConfig copies the Claude config directory src into dst following

@@ -29,7 +29,10 @@ func runList(_ *cobra.Command, _ []string) error {
 		return nil
 	}
 
-	active, _ := resolver.Resolve(cfg)
+	active, _, err := resolver.Resolve(cfg)
+	if err != nil {
+		return err
+	}
 
 	names := make([]string, 0, len(cfg.Profiles))
 	for n := range cfg.Profiles {
