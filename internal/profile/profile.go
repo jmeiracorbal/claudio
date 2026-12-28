@@ -84,49 +84,6 @@ func Remove(name string) error {
 	return cfg.Save()
 }
 
-func Rename(old, newName string) error {
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
-	p, ok := cfg.Profiles[old]
-	if !ok {
-		return fmt.Errorf("profile %q not found", old)
-	}
-	if _, exists := cfg.Profiles[newName]; exists {
-		return fmt.Errorf("profile %q already exists", newName)
-	}
-
-	oldDir := config.ExpandPath(p.ConfigDir)
-	newDir, err := DefaultConfigDir(newName)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(newDir), 0755); err != nil {
-		return fmt.Errorf("creating profile directory: %w", err)
-	}
-	if err := os.Rename(oldDir, newDir); err != nil {
-		return fmt.Errorf("renaming directory: %w", err)
-	}
-	// Drop the old profiles/<name>/ wrapper; fails harmlessly if not empty.
-	_ = os.Remove(filepath.Dir(oldDir))
-	if err := RewritePaths(newDir, oldDir); err != nil {
-		return fmt.Errorf("rewriting paths: %w", err)
-	}
-
-	p.ConfigDir = newDir
-	cfg.Profiles[newName] = p
-	delete(cfg.Profiles, old)
-
-	for i, rule := range cfg.Rules {
-		if rule.Profile == old {
-			cfg.Rules[i].Profile = newName
-		}
-	}
-
-	return cfg.Save()
-}
-
 // FindOriginAccount returns the name of the profile marked as origin_account=true.
 func FindOriginAccount(cfg *config.Config) (string, bool) {
 	for name, p := range cfg.Profiles {

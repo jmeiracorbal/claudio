@@ -91,10 +91,21 @@ func (c *Config) Save() error {
 	return writeAtomic(filepath.Join(dir, ConfigFile), data)
 }
 
+// ErrSavePublished indicates that Save replaced config.json before encountering
+// an error. Callers must not roll back filesystem changes referenced by it.
+var ErrSavePublished = errors.New("configuration already published")
+
 // writeAtomic publishes a complete file with a same-directory rename. Errors
 // before the rename leave the previous file intact. A directory sync failure
 // after the rename is reported explicitly: the new file is already visible.
 func writeAtomic(path string, data []byte) (err error) {
+	published := false
+	defer func() {
+		if published && err != nil {
+			err = errors.Join(ErrSavePublished, err)
+		}
+	}()
+
 	dir := filepath.Dir(path)
 	parent, err := os.Open(dir)
 	if err != nil {
@@ -110,7 +121,7 @@ func writeAtomic(path string, data []byte) (err error) {
 	if err != nil {
 		return fmt.Errorf("creating temporary config: %w", err)
 	}
-	closed, published := false, false
+	closed := false
 	defer func() {
 		if !closed {
 			if closeErr := f.Close(); closeErr != nil {

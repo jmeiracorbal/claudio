@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -72,8 +73,8 @@ func TestWriteAtomicCleansUpAfterRenameFailure(t *testing.T) {
 	if err := os.WriteFile(original, []byte("preserve"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeAtomic(path, []byte("new")); err == nil {
-		t.Fatal("expected rename failure")
+	if err := writeAtomic(path, []byte("new")); err == nil || errors.Is(err, ErrSavePublished) {
+		t.Fatalf("expected unpublished rename failure, got %v", err)
 	}
 	got, err := os.ReadFile(original)
 	if err != nil || string(got) != "preserve" {
