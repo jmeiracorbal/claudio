@@ -222,7 +222,7 @@ cd ~/projects/client-x
 claudio pin client-x
 ```
 
-Creates `.claudio-account` with the profile's stable ID in the current directory. Add it to `.gitignore` if you don't want it committed. Renaming a profile does not change its ID, configuration directory, or existing pins.
+Creates `.claudio-account` with the profile's stable ID in the current directory. IDs identify profiles in your local registry; a pin shared with another machine must reference an ID present in that registry. Add it to `.gitignore` if you don't want it committed. Renaming a profile does not change its ID, configuration directory, or existing pins.
 
 When upgrading from a version that stored only profile names, run `claudio migrate` once before using the registry. Existing names become stable IDs, so valid existing pins and rules continue to work without moving directories or modifying credentials. Invalid references must be corrected before migration.
 

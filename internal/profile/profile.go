@@ -2,10 +2,13 @@ package profile
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"github.com/jmeiracorbal/claudio/internal/config"
 )
@@ -36,16 +39,34 @@ func Create(name string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := os.Lstat(p.ConfigDir); err == nil {
-		return fmt.Errorf("profile directory already exists: %s", p.ConfigDir)
-	} else if !os.IsNotExist(err) {
+	wrapper := filepath.Dir(p.ConfigDir)
+	if err := os.MkdirAll(filepath.Dir(wrapper), 0755); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(p.ConfigDir, 0755); err != nil {
+	wrapperCreated := false
+	if err := os.Mkdir(wrapper, 0755); err == nil {
+		wrapperCreated = true
+	} else if !os.IsExist(err) {
+		return err
+	}
+	if err := os.Mkdir(p.ConfigDir, 0755); err != nil {
+		if wrapperCreated {
+			err = errors.Join(err, os.Remove(wrapper))
+		}
 		return fmt.Errorf("creating profile directory: %w", err)
 	}
 	cfg.Profiles[name] = p
-	return cfg.Save()
+	err = cfg.Save()
+	if err != nil && !errors.Is(err, config.ErrSavePublished) {
+		// Only remove directories created by this invocation, and only if empty.
+		if cleanupErr := os.Remove(p.ConfigDir); cleanupErr != nil {
+			return errors.Join(err, fmt.Errorf("removing unregistered profile: %w", cleanupErr))
+		}
+		if wrapperCreated {
+			err = errors.Join(err, os.Remove(wrapper))
+		}
+	}
+	return err
 }
 
 func Remove(name string) error {
@@ -151,42 +172,75 @@ func Allocate(cfg *config.Config, name string) (config.Profile, error) {
 		}
 		registered = append(registered, otherDir)
 	}
-	for i := 0; ; i++ {
-		slot := name
-		if i > 0 {
-			slot = fmt.Sprintf("%s~%d", name, i)
-		}
-		dir := filepath.Join(root, slot, "claude")
-		real, err := config.CanonicalPath(dir)
-		if err != nil {
-			return config.Profile{}, err
-		}
-		if real != filepath.Join(rootReal, slot, "claude") {
-			return config.Profile{}, fmt.Errorf("profile storage path is linked: %s", dir)
-		}
-		occupied := false
+	occupied := func(slot string) bool {
 		for _, otherDir := range registered {
-			if config.PathsOverlap(filepath.Dir(real), otherDir) {
-				occupied = true
+			if config.PathsOverlap(filepath.Join(rootReal, slot), otherDir) {
+				return true
+			}
+		}
+		return false
+	}
+
+	// Reconcile an existing unregistered slot first. In particular, if another
+	// profile freed an earlier slot after an interrupted copy, keep the same
+	// partial destination rather than leaving it behind.
+	entries, err := os.ReadDir(root)
+	if err != nil && !os.IsNotExist(err) {
+		return config.Profile{}, err
+	}
+	slot := ""
+	for _, entry := range entries {
+		key := entry.Name()
+		if key != name {
+			suffix, ok := strings.CutPrefix(key, name+"~")
+			number, parseErr := strconv.Atoi(suffix)
+			if !ok || parseErr != nil || number < 1 || strconv.Itoa(number) != suffix {
+				continue
+			}
+		}
+		if occupied(key) {
+			continue
+		}
+		if !entry.IsDir() {
+			return config.Profile{}, fmt.Errorf("profile storage slot is not a real directory: %s", key)
+		}
+		if slot != "" {
+			return config.Profile{}, fmt.Errorf("multiple unregistered storage slots for %q", name)
+		}
+		slot = key
+	}
+	if slot == "" {
+		for i := 0; ; i++ {
+			key := name
+			if i > 0 {
+				key = fmt.Sprintf("%s~%d", name, i)
+			}
+			if !occupied(key) {
+				slot = key
 				break
 			}
 		}
-		if occupied {
-			continue
-		}
-		id, err := cfg.NewProfileID()
-		if err != nil {
-			return config.Profile{}, err
-		}
-		candidate := config.Profile{ID: id, ConfigDir: dir}
-		next := *cfg
-		next.Profiles = maps.Clone(cfg.Profiles)
-		next.Profiles[name] = candidate
-		if err := next.Validate(); err != nil {
-			return config.Profile{}, err
-		}
-		return candidate, nil
 	}
+	dir := filepath.Join(root, slot, "claude")
+	real, err := config.CanonicalPath(dir)
+	if err != nil {
+		return config.Profile{}, err
+	}
+	if real != filepath.Join(rootReal, slot, "claude") {
+		return config.Profile{}, fmt.Errorf("profile storage path is linked: %s", dir)
+	}
+	id, err := cfg.NewProfileID()
+	if err != nil {
+		return config.Profile{}, err
+	}
+	candidate := config.Profile{ID: id, ConfigDir: dir}
+	next := *cfg
+	next.Profiles = maps.Clone(cfg.Profiles)
+	next.Profiles[name] = candidate
+	if err := next.Validate(); err != nil {
+		return config.Profile{}, err
+	}
+	return candidate, nil
 }
 
 // FindOriginAccount returns the name of the profile marked as origin_account=true.

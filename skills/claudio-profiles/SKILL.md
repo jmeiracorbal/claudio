@@ -39,7 +39,8 @@ Third-party installers reach a profile only if they honor `CLAUDE_CONFIG_DIR`. A
 
 ```bash
 claudio <profile> mcp list
-claudio exec <profile> -- sh -c 'ls "$CLAUDE_CONFIG_DIR/skills"'
+claudio list
+# Inspect the skills/ directory under the CONFIG path for the target profile.
 ```
 
 If the installer wrote to `~/.claude` or `~/.claude.json` instead, tell the user it ignores `CLAUDE_CONFIG_DIR`, and offer the equivalent through claudio (usually `claudio <profile> mcp add ...` with the same command, args and env the installer used). Ask before editing profile files directly.

@@ -124,3 +124,38 @@ func TestAllocateKeepsInterruptedCopyDestination(t *testing.T) {
 		t.Fatal("unregistered copy destination was abandoned")
 	}
 }
+
+func TestAllocateResumesCopyAfterEarlierSlotIsFreed(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if err := Create("work"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Rename("work", "office"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	partial, err := Allocate(cfg, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(partial.ConfigDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Remove("office"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	resumed, err := Allocate(cfg, "work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resumed.ConfigDir != partial.ConfigDir {
+		t.Fatal("abandoned the existing partial copy")
+	}
+}
