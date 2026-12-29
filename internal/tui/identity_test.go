@@ -5,7 +5,7 @@ import (
 
 	"github.com/jmeiracorbal/claudio/internal/config"
 	"github.com/jmeiracorbal/claudio/internal/profile"
-	"github.com/jmeiracorbal/claudio/internal/resolver"
+	resolverpkg "github.com/jmeiracorbal/claudio/internal/resolver"
 )
 
 func TestRenameInputRefreshesModelAndPinnedProfile(t *testing.T) {
@@ -19,7 +19,7 @@ func TestRenameInputRefreshesModelAndPinnedProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := resolver.Pin(cfg, project, "work"); err != nil {
+	if err := resolverpkg.Pin(cfg, project, "work"); err != nil {
 		t.Fatal(err)
 	}
 	theme, err := LoadTheme("")
