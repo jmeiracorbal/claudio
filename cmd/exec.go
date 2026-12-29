@@ -15,6 +15,8 @@ var execCmd = &cobra.Command{
 launching Claude. Use it for installers that write into the Claude config
 directory (skills, MCP servers, hooks, instructions) so they target the profile
 instead of ~/.claude. Only installers that honor CLAUDE_CONFIG_DIR are affected.
+Inherited Claude authentication, model and provider overrides are removed,
+as are known cloud credential selectors; unrelated environment variables remain.
 
 Examples:
   claudio exec work -- npx skills add <owner/repo> -g

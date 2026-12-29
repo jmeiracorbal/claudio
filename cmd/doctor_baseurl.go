@@ -66,9 +66,16 @@ func checkBaseURL(label, source, rawURL string, pass func(label, value string), 
 	if rawURL == "" {
 		return
 	}
-	if ok, _ := endpointReachable(rawURL); ok {
-		pass(label, rawURL)
+	// Report only the endpoint host, never credentials, path or query values.
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		warn(label, "invalid endpoint", "invalid URL in "+source)
 		return
 	}
-	warn(label, rawURL, "unreachable (set in "+source+") — Claude fails with ECONNREFUSED; start it or remove "+baseURLVar)
+	endpoint := u.Host
+	if ok, _ := endpointReachable(rawURL); ok {
+		pass(label, endpoint)
+		return
+	}
+	warn(label, endpoint, "unreachable (set in "+source+") — start it or remove "+baseURLVar)
 }

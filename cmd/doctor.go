@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/jmeiracorbal/claudio/internal/config"
+	"github.com/jmeiracorbal/claudio/internal/launcher"
 	"github.com/jmeiracorbal/claudio/internal/resolver"
 	"github.com/spf13/cobra"
 )
@@ -45,7 +46,9 @@ func runDoctor(_ *cobra.Command, _ []string) error {
 		fail("Claude binary", "not found", "install Claude Code")
 	} else {
 		// try to get version
-		out, err := exec.Command(claudePath, "--version").Output()
+		probe := exec.Command(claudePath, "--version")
+		probe.Env, _ = launcher.FilterEnvironment(os.Environ())
+		out, err := probe.Output()
 		version := strings.TrimSpace(string(out))
 		if err != nil || version == "" {
 			version = claudePath
@@ -111,14 +114,9 @@ func runDoctor(_ *cobra.Command, _ []string) error {
 		fail("Project pin", "unreadable", err.Error())
 	}
 
-	// CLAUDE_CONFIG_DIR conflict
-	if ext := os.Getenv("CLAUDE_CONFIG_DIR"); ext != "" {
-		warn("CLAUDE_CONFIG_DIR", ext, "set externally — claudio will override it")
-	}
-
-	// authentication and endpoint overrides inherited from the shell
-	checkAnthropicAPIKey(os.Getenv(anthropicAPIKeyVar), warn)
-	checkBaseURL(baseURLVar, "the environment", os.Getenv(baseURLVar), pass, warn)
+	// Report exactly the inherited overrides the launcher removes. Do not
+	// print their values or probe endpoints that will not be inherited.
+	checkInheritedOverrides(os.Environ(), check)
 
 	// conflicting .claude dirs in tree
 	checkConflictingClaudeDir(cwd, warn)
