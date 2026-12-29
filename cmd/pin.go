@@ -37,31 +37,31 @@ func init() {
 }
 
 func runPin(_ *cobra.Command, args []string) error {
-	name := args[0]
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
-	if err := resolver.Pin(cfg, ".", name); err != nil {
-		return err
-	}
-	fmt.Printf("Pinned: this directory will use profile %q.\n", name)
-	fmt.Printf("Tip: add %s to .gitignore if you do not want it committed.\n", pinFile)
-	return nil
+	return config.WithRegistry(func(cfg *config.Config, _ func() error) error {
+		name := args[0]
+		if err := resolver.Pin(cfg, ".", name); err != nil {
+			return err
+		}
+		fmt.Printf("Pinned: this directory will use profile %q.\n", name)
+		fmt.Printf("Tip: add %s to .gitignore if you do not want it committed.\n", pinFile)
+		return nil
+	})
 }
 
 func runUnpin(_ *cobra.Command, _ []string) error {
-	path, err := resolver.ProjectOverridePath()
-	if os.IsNotExist(err) {
-		fmt.Println("No .claudio-account file found in this project.")
+	return config.WithRegistry(func(_ *config.Config, _ func() error) error {
+		path, err := resolver.ProjectOverridePath()
+		if os.IsNotExist(err) {
+			fmt.Println("No .claudio-account file found in this project.")
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+		fmt.Println("Pin removed.")
 		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if err := os.Remove(path); err != nil {
-		return err
-	}
-	fmt.Println("Pin removed.")
-	return nil
+	})
 }

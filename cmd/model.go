@@ -33,41 +33,39 @@ func init() {
 }
 
 func runModelCmd(_ *cobra.Command, args []string) error {
-	name := args[0]
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
-	p, ok := cfg.Profiles[name]
-	if !ok {
-		return fmt.Errorf("profile %q not found", name)
-	}
-
-	if modelUnset {
-		p.DefaultModel = ""
-		cfg.Profiles[name] = p
-		if err := cfg.Save(); err != nil {
-			return err
+	return config.WithRegistry(func(cfg *config.Config, save func() error) error {
+		name := args[0]
+		p, ok := cfg.Profiles[name]
+		if !ok {
+			return fmt.Errorf("profile %q not found", name)
 		}
-		fmt.Printf("Profile %q: default model cleared.\n", name)
-		return nil
-	}
 
-	if len(args) == 2 {
-		model := args[1]
-		p.DefaultModel = model
-		cfg.Profiles[name] = p
-		if err := cfg.Save(); err != nil {
-			return err
+		if modelUnset {
+			p.DefaultModel = ""
+			cfg.Profiles[name] = p
+			if err := save(); err != nil {
+				return err
+			}
+			fmt.Printf("Profile %q: default model cleared.\n", name)
+			return nil
 		}
-		fmt.Printf("Profile %q: default model set to %q.\n", name, model)
-		return nil
-	}
 
-	if p.DefaultModel == "" {
-		fmt.Printf("Profile %q: no default model set.\n", name)
-	} else {
-		fmt.Printf("Profile %q: default model = %s\n", name, p.DefaultModel)
-	}
-	return nil
+		if len(args) == 2 {
+			model := args[1]
+			p.DefaultModel = model
+			cfg.Profiles[name] = p
+			if err := save(); err != nil {
+				return err
+			}
+			fmt.Printf("Profile %q: default model set to %q.\n", name, model)
+			return nil
+		}
+
+		if p.DefaultModel == "" {
+			fmt.Printf("Profile %q: no default model set.\n", name)
+		} else {
+			fmt.Printf("Profile %q: default model = %s\n", name, p.DefaultModel)
+		}
+		return nil
+	})
 }

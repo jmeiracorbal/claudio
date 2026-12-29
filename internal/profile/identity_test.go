@@ -32,10 +32,10 @@ func TestRenamePreservesIdentityStorageAndRouting(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.Rules = []config.Rule{{Path: project, Profile: original.ID}}
-	if err := cfg.Save(); err != nil {
+	if err := saveFixture(cfg); err != nil {
 		t.Fatal(err)
 	}
-	if err := Rename("work", "office"); err != nil {
+	if err := Rename(Selection{Name: "work"}, "office"); err != nil {
 		t.Fatal(err)
 	}
 	renamed, err := config.Load()
@@ -82,7 +82,7 @@ func TestRenamePreservesIdentityStorageAndRouting(t *testing.T) {
 	if name, _, err := resolver.Resolve(renamed); err != nil || name != "office" {
 		t.Fatalf("rule changed when display name reused: %q, %v", name, err)
 	}
-	if err := Remove("office"); err != nil {
+	if err := Remove(Selection{Name: "office"}); err != nil {
 		t.Fatal(err)
 	}
 	remaining, err := config.Load()
@@ -116,7 +116,7 @@ func TestRecreatedProfileNeverReusesStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := cfg.Profiles["work"]
-	if err := Remove("work"); err != nil {
+	if err := Remove(Selection{Name: "work"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := Create("work"); err != nil {
@@ -177,7 +177,7 @@ func TestCopyResumesOnlyItsReservedDestination(t *testing.T) {
 	if err := Create("work"); err == nil {
 		t.Fatal("creation adopted an incomplete copy")
 	}
-	if err := Rename("source", "renamed"); err != nil {
+	if err := Rename(Selection{Name: "source"}, "renamed"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(state, []byte("{}"), 0600); err != nil {
@@ -197,15 +197,21 @@ func TestCopyResumesOnlyItsReservedDestination(t *testing.T) {
 
 func TestRemoveCancelsIncompleteProfile(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	cfg := config.New()
-	p, err := reserve(cfg, "work", config.Reservation{})
+	if err := config.WithRegistry(func(cfg *config.Config, save func() error) error {
+		p, err := reserve(cfg, save, "work", config.Reservation{})
+		if err != nil {
+			return err
+		}
+		return prepareStorage(p.ConfigDir)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := prepareStorage(p.ConfigDir); err != nil {
-		t.Fatal(err)
-	}
-	if err := Remove("work"); err != nil {
+	p := cfg.Pending["work"].Profile
+	if err := Remove(Selection{Name: "work"}); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err = config.Load()

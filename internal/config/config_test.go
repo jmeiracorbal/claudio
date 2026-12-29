@@ -15,7 +15,7 @@ func TestSaveRoundTrip(t *testing.T) {
 		Profiles: map[string]Profile{"work": {ID: "work", ConfigDir: "/work/claude", DefaultModel: "sonnet", OriginAccount: true}},
 		Rules:    []Rule{{Path: "/work/**", Profile: "work"}},
 	}
-	if err := cfg.Save(); err != nil {
+	if err := saveFixture(cfg); err != nil {
 		t.Fatal(err)
 	}
 	got, err := Load()
@@ -92,4 +92,11 @@ func assertNoTemporaryConfig(t *testing.T, dir string) {
 	if len(entries) != 1 || entries[0].Name() != ConfigFile {
 		t.Fatalf("unexpected directory entries: %v", entries)
 	}
+}
+
+func saveFixture(cfg *Config) error {
+	return WithRegistry(func(current *Config, save func() error) error {
+		*current = *cfg
+		return save()
+	})
 }

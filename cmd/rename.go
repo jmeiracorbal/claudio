@@ -16,7 +16,7 @@ var renameCmd = &cobra.Command{
 }
 
 func runRename(_ *cobra.Command, args []string) error {
-	if err := profile.Rename(args[0], args[1]); err != nil {
+	if err := profile.Rename(profile.Selection{Name: args[0]}, args[1]); err != nil {
 		return err
 	}
 	fmt.Printf("Profile %q renamed to %q.\n", args[0], args[1])

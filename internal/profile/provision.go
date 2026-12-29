@@ -11,89 +11,85 @@ import (
 
 // Create prepares a new empty profile in a uniquely allocated directory.
 func Create(name string) error {
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
-	p, err := reserve(cfg, name, config.Reservation{})
-	if err != nil {
-		return err
-	}
-	if err := prepareStorage(p.ConfigDir); err != nil {
-		return err
-	}
-	entries, err := os.ReadDir(p.ConfigDir)
-	if err != nil {
-		return err
-	}
-	if len(entries) != 0 {
-		return fmt.Errorf("unfinished creation of profile %q has unexpected files", name)
-	}
-	return complete(cfg, name)
+	return config.WithRegistry(func(cfg *config.Config, save func() error) error {
+		p, err := reserve(cfg, save, name, config.Reservation{})
+		if err != nil {
+			return err
+		}
+		if err := prepareStorage(p.ConfigDir); err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(p.ConfigDir)
+		if err != nil {
+			return err
+		}
+		if len(entries) != 0 {
+			return fmt.Errorf("unfinished creation of profile %q has unexpected files", name)
+		}
+		return complete(cfg, save, name)
+	})
 }
 
 // Copy reconciles the requested source into the reserved final directory.
 // Until publication, the destination cannot be selected as a profile.
 func Copy(name, sourceName string, fromLocal, withHistory bool) error {
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
-	if fromLocal == (sourceName != "") {
-		return fmt.Errorf("specify exactly one copy source")
-	}
-	request := config.Reservation{
-		Profile:     config.Profile{OriginAccount: fromLocal},
-		Copy:        true,
-		WithHistory: withHistory,
-	}
-	var state string
-	if fromLocal {
-		home, err := os.UserHomeDir()
+	return config.WithRegistry(func(cfg *config.Config, save func() error) error {
+		if fromLocal == (sourceName != "") {
+			return fmt.Errorf("specify exactly one copy source")
+		}
+		request := config.Reservation{
+			Profile:     config.Profile{OriginAccount: fromLocal},
+			Copy:        true,
+			WithHistory: withHistory,
+		}
+		var state string
+		if fromLocal {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return err
+			}
+			request.SourceDir = filepath.Join(home, ".claude")
+			state = filepath.Join(home, ".claude.json")
+		} else {
+			source, ok := cfg.Profiles[sourceName]
+			if !ok {
+				return fmt.Errorf("profile %q not found", sourceName)
+			}
+			request.SourceID = source.ID
+			request.SourceDir = config.ExpandPath(source.ConfigDir)
+			state = filepath.Join(request.SourceDir, ".claude.json")
+		}
+		info, err := os.Stat(request.SourceDir)
+		if err != nil {
+			return fmt.Errorf("reading copy source: %w", err)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("copy source is not a directory")
+		}
+		p, err := reserve(cfg, save, name, request)
 		if err != nil {
 			return err
 		}
-		request.SourceDir = filepath.Join(home, ".claude")
-		state = filepath.Join(home, ".claude.json")
-	} else {
-		source, ok := cfg.Profiles[sourceName]
-		if !ok {
-			return fmt.Errorf("profile %q not found", sourceName)
+		if err := prepareStorage(p.ConfigDir); err != nil {
+			return err
 		}
-		request.SourceID = source.ID
-		request.SourceDir = config.ExpandPath(source.ConfigDir)
-		state = filepath.Join(request.SourceDir, ".claude.json")
-	}
-	info, err := os.Stat(request.SourceDir)
-	if err != nil {
-		return fmt.Errorf("reading copy source: %w", err)
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("copy source is not a directory")
-	}
-	p, err := reserve(cfg, name, request)
-	if err != nil {
-		return err
-	}
-	if err := prepareStorage(p.ConfigDir); err != nil {
-		return err
-	}
-	if err := CopyConfig(request.SourceDir, p.ConfigDir, withHistory); err != nil {
-		return err
-	}
-	if err := CopyState(state, p.ConfigDir, withHistory); err != nil {
-		return err
-	}
-	if err := RewritePaths(p.ConfigDir, request.SourceDir); err != nil {
-		return fmt.Errorf("rewriting paths: %w", err)
-	}
-	return complete(cfg, name)
+		if err := CopyConfig(request.SourceDir, p.ConfigDir, withHistory); err != nil {
+			return err
+		}
+		if err := CopyState(state, p.ConfigDir, withHistory); err != nil {
+			return err
+		}
+		if err := RewritePaths(p.ConfigDir, request.SourceDir); err != nil {
+			return fmt.Errorf("rewriting paths: %w", err)
+		}
+		return complete(cfg, save, name)
+	})
 }
 
 // reserve persists the allocation before touching its directory. A retry of
 // the same operation reuses only its own recorded destination; it never
 // discovers or adopts an unregistered directory.
-func reserve(cfg *config.Config, name string, request config.Reservation) (config.Profile, error) {
+func reserve(cfg *config.Config, save func() error, name string, request config.Reservation) (config.Profile, error) {
 	if err := config.ValidateName(name); err != nil {
 		return config.Profile{}, err
 	}
@@ -141,10 +137,10 @@ func reserve(cfg *config.Config, name string, request config.Reservation) (confi
 		next.Pending = make(map[string]config.Reservation)
 	}
 	next.Pending[name] = request
-	if err := next.Save(); err != nil {
+	*cfg = next
+	if err := save(); err != nil {
 		return config.Profile{}, err
 	}
-	*cfg = next
 	return request.Profile, nil
 }
 
@@ -203,7 +199,7 @@ func prepareStorage(dir string) error {
 	return nil
 }
 
-func complete(cfg *config.Config, name string) error {
+func complete(cfg *config.Config, save func() error, name string) error {
 	pending, ok := cfg.Pending[name]
 	if !ok {
 		return fmt.Errorf("profile %q has no pending operation", name)
@@ -226,9 +222,6 @@ func complete(cfg *config.Config, name string) error {
 	if len(next.Pending) == 0 {
 		next.Pending = nil
 	}
-	if err := next.Save(); err != nil {
-		return err
-	}
 	*cfg = next
-	return nil
+	return save()
 }

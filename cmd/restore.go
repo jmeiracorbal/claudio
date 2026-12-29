@@ -41,41 +41,38 @@ func init() {
 }
 
 func runRestore(_ *cobra.Command, _ []string) error {
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
+	return config.WithRegistry(func(cfg *config.Config, _ func() error) error {
+		profileName, err := resolveRestoreProfile(cfg)
+		if err != nil {
+			return err
+		}
 
-	profileName, err := resolveRestoreProfile(cfg)
-	if err != nil {
-		return err
-	}
+		src, err := cfg.ProfileConfigDir(profileName)
+		if err != nil {
+			return err
+		}
 
-	src, err := cfg.ProfileConfigDir(profileName)
-	if err != nil {
-		return err
-	}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(home, ".claude")
+		stateDst := filepath.Join(home, ".claude.json")
 
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
-	dst := filepath.Join(home, ".claude")
-	stateDst := filepath.Join(home, ".claude.json")
+		result, err := restorepkg.Apply(src, dst, stateDst, time.Now())
+		if err != nil {
+			return err
+		}
 
-	result, err := restorepkg.Apply(src, dst, stateDst, time.Now())
-	if err != nil {
-		return err
-	}
-
-	if result.ConfigBackup != "" {
-		fmt.Printf("Backed up existing %s → %s\n", dst, result.ConfigBackup)
-	}
-	if result.StateBackup != "" {
-		fmt.Printf("Backed up existing %s → %s\n", stateDst, result.StateBackup)
-	}
-	fmt.Printf("Restored profile %q → %s\n", profileName, dst)
-	return nil
+		if result.ConfigBackup != "" {
+			fmt.Printf("Backed up existing %s → %s\n", dst, result.ConfigBackup)
+		}
+		if result.StateBackup != "" {
+			fmt.Printf("Backed up existing %s → %s\n", stateDst, result.StateBackup)
+		}
+		fmt.Printf("Restored profile %q → %s\n", profileName, dst)
+		return nil
+	})
 }
 
 func resolveRestoreProfile(cfg *config.Config) (string, error) {
