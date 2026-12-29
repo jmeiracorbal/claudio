@@ -65,7 +65,7 @@ claudio work
 | `claudio pin <name>` | Pin a profile to the current directory |
 | `claudio pin unpin` | Remove the pin |
 | `claudio rename <old> <new>` | Change a profile's display name without moving its data |
-| `claudio remove <name>` | Delete a profile |
+| `claudio remove <name>` | Delete a profile and its managed storage |
 | `claudio model <name>` | Show the default model for a profile |
 | `claudio model <name> <model>` | Set the default model for a profile |
 | `claudio model <name> --unset` | Remove the default model |
