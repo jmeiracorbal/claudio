@@ -50,7 +50,7 @@ func newModel(theme Theme, ansi16 bool) (model, error) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	active, reason, routeErr := resolverpkg.ResolveEffective(cfg)
+	active, reason, routeErr := resolverpkg.Resolve(cfg)
 	return model{styles: NewStyles(theme, ansi16), cfg: cfg, cwd: cwd, profiles: names,
 		active: active, reason: reason, routeErr: routeErr, screen: "home"}, nil
 }
@@ -248,8 +248,8 @@ func (m *model) updateInput(key string) tea.Cmd {
 				m.message = err.Error()
 			} else {
 				m.message = "Created profile " + name
-				m.refresh()
 			}
+			m.refresh()
 			m.inputMode = ""
 		case "rename":
 			if m.selected >= len(m.profiles) {
@@ -330,7 +330,7 @@ func (m *model) refresh() {
 	}
 	sort.Strings(m.profiles)
 	m.selected = min(m.selected, max(0, m.maxSelection()))
-	m.active, m.reason, m.routeErr = resolverpkg.ResolveEffective(cfg)
+	m.active, m.reason, m.routeErr = resolverpkg.Resolve(cfg)
 }
 
 func (m *model) pinSelected() {
@@ -374,9 +374,9 @@ func (m *model) removeRule() {
 	m.cfg.Rules = append(m.cfg.Rules[:m.selected], m.cfg.Rules[m.selected+1:]...)
 	if err := m.cfg.Save(); err != nil {
 		m.message = err.Error()
-		return
+	} else {
+		m.message = "Removed route " + rule.Path
 	}
-	m.message = "Removed route " + rule.Path
 	m.refresh()
 }
 
@@ -617,7 +617,7 @@ func (m model) resolution() string {
 func (m model) routeName(id string) string {
 	name, ok := m.cfg.ProfileName(id)
 	if !ok {
-		return "unknown profile identity " + id
+		return "missing profile"
 	}
 	return name
 }

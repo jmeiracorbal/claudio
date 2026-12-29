@@ -68,7 +68,7 @@ func isSubcommand(s string) bool {
 	subcommands := []string{
 		"create", "list", "ls", "current", "manage",
 		"run", "exec", "login", "remove", "rm", "delete",
-		"rename", "switch", "pin", "unpin", "doctor", "migrate", "copy", "restore",
+		"rename", "switch", "pin", "unpin", "doctor", "copy", "restore",
 		"model", "status", "help", "completion",
 	}
 	for _, c := range subcommands {

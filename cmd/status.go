@@ -74,7 +74,7 @@ func runStatus(_ *cobra.Command, args []string) error {
 	}
 
 	render := func() error {
-		active, reason, err := resolver.ResolveEffective(cfg)
+		active, reason, err := resolver.Resolve(cfg)
 		if err != nil {
 			return err
 		}

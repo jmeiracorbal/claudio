@@ -89,7 +89,7 @@ func runDoctor(_ *cobra.Command, _ []string) error {
 
 	// active profile
 	fmt.Println()
-	active, reason, err := resolver.ResolveEffective(cfg)
+	active, reason, err := resolver.Resolve(cfg)
 	if err != nil {
 		fail("Active profile", "invalid route", err.Error())
 	} else if active == "" {

@@ -21,7 +21,7 @@ func runCurrent(_ *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	name, reason, err := resolver.ResolveEffective(cfg)
+	name, reason, err := resolver.Resolve(cfg)
 	if err != nil {
 		return err
 	}

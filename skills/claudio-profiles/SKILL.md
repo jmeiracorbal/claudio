@@ -11,7 +11,7 @@ claudio runs Claude with `CLAUDE_CONFIG_DIR` set to the registered profile direc
 
 ```bash
 echo "$CLAUDE_CONFIG_DIR"   # current Claude configuration directory
-claudio list                # match the directory to the profile's display name
+claudio doctor              # match the directory to the profile's display name
 ```
 
 The target is the profile the user names. If they name none, it is the current profile; say which one before installing. If the user wants it in several profiles, repeat the command per profile.
@@ -39,8 +39,8 @@ Third-party installers reach a profile only if they honor `CLAUDE_CONFIG_DIR`. A
 
 ```bash
 claudio <profile> mcp list
-claudio list
-# Inspect the skills/ directory under the CONFIG path for the target profile.
+claudio status <profile>
+# Inspect the skills/ directory under the reported config path.
 ```
 
 If the installer wrote to `~/.claude` or `~/.claude.json` instead, tell the user it ignores `CLAUDE_CONFIG_DIR`, and offer the equivalent through claudio (usually `claudio <profile> mcp add ...` with the same command, args and env the installer used). Ask before editing profile files directly.

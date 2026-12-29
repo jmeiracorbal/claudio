@@ -53,21 +53,21 @@ func TestValidateName(t *testing.T) {
 	}
 }
 
-func TestDefaultConfigDirStaysInsideProfilesRoot(t *testing.T) {
+func TestStorageDirStaysInsideProfilesRoot(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 
-	got, err := DefaultConfigDir("work")
+	got, err := config.StorageDir("work")
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := filepath.Join(home, ".claudio", "profiles", "work", "claude")
 	if got != want {
-		t.Fatalf("DefaultConfigDir() = %q, want %q", got, want)
+		t.Fatalf("StorageDir() = %q, want %q", got, want)
 	}
 
-	if _, err := DefaultConfigDir("../../escape"); err == nil {
-		t.Fatal("DefaultConfigDir accepted a path-traversal profile name")
+	if _, err := config.StorageDir("../../escape"); err == nil {
+		t.Fatal("StorageDir accepted a path-traversal profile name")
 	}
 }
 
@@ -92,7 +92,7 @@ func TestRenameRejectsPathTraversalName(t *testing.T) {
 	if err := Create("work"); err != nil {
 		t.Fatal(err)
 	}
-	originalDir, err := DefaultConfigDir("work")
+	before, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestRenameRejectsPathTraversalName(t *testing.T) {
 		t.Fatal("Rename accepted a path-traversal profile name")
 	}
 
-	if _, err := os.Stat(originalDir); err != nil {
+	if _, err := os.Stat(before.Profiles["work"].ConfigDir); err != nil {
 		t.Fatalf("original profile moved after rejected rename: %v", err)
 	}
 
@@ -122,10 +122,11 @@ func TestRemoveDeletesStandardProfileWrapper(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	configDir, err := DefaultConfigDir("work")
+	before, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
+	configDir := before.Profiles["work"].ConfigDir
 	if err := os.WriteFile(filepath.Join(configDir, "settings.json"), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}

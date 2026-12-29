@@ -65,7 +65,6 @@ claudio work
 | `claudio pin <name>` | Pin a profile to the current directory |
 | `claudio pin unpin` | Remove the pin |
 | `claudio rename <old> <new>` | Change a profile's display name without moving its data |
-| `claudio migrate` | Upgrade an existing registry to stable profile identities |
 | `claudio remove <name>` | Delete a profile |
 | `claudio model <name>` | Show the default model for a profile |
 | `claudio model <name> <model>` | Set the default model for a profile |
@@ -222,28 +221,19 @@ cd ~/projects/client-x
 claudio pin client-x
 ```
 
-Creates `.claudio-account` with the profile's stable ID in the current directory. IDs identify profiles in your local registry; a pin shared with another machine must reference an ID present in that registry. Add it to `.gitignore` if you don't want it committed. Renaming a profile does not change its ID, configuration directory, or existing pins.
+Creates a local project pin in `.claudio-account`. Renaming a profile preserves its data, login and existing project pins. Add the file to `.gitignore` to avoid sharing a machine-specific pin.
 
-When upgrading from a version that stored only profile names, run `claudio migrate` once before using the registry. Existing names become stable IDs, so valid existing pins and rules continue to work without moving directories or modifying credentials. Invalid references must be corrected before migration.
-
-Use `claudio manage` to configure path-based rules, or use the stable ID shown by `claudio list` in the rule's `profile` field in `~/.claudio/config.json`:
-
-```json
-{
-  "rules": [
-    { "path": "~/projects/work/**", "profile": "work" },
-    { "path": "~/projects/personal/**", "profile": "personal" }
-  ]
-}
-```
+Use `claudio manage` to configure directory rules by profile name.
 
 When running `claudio` with no profile name, the resolution order is:
 
-1. `.claudio-account` file (walks up to the git root)
-2. Directory rules (first match)
-3. If there is one profile, use that profile; otherwise show the interactive selector
+1. Nearest project pin (up to the Git root).
+2. First matching directory rule.
+3. Interactive profile selection if neither applies.
 
-A pin with an unknown ID is an error, not a route to another account. Use `claudio pin <name>` to replace it or `claudio pin unpin` to remove it.
+An invalid pin is an error. Replace it with `claudio pin <name>` or remove it with `claudio pin unpin`.
+
+Existing profiles are upgraded automatically when first accessed. No migration command or manual identifier management is required. If a copy is interrupted, repeat the same command to resume it. An unfinished operation can be cancelled with `claudio remove <name>`.
 
 ## Settings and local `.claude` directories
 

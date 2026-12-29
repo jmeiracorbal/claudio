@@ -26,10 +26,21 @@ type Rule struct {
 	Profile string `json:"profile"`
 }
 
+// Reservation tracks a profile being prepared in its final directory.
+// It is not a selectable profile until the operation completes.
+type Reservation struct {
+	Profile     Profile `json:"profile"`
+	Copy        bool    `json:"copy,omitempty"`
+	SourceID    string  `json:"sourceId,omitempty"`
+	SourceDir   string  `json:"sourceDir,omitempty"`
+	WithHistory bool    `json:"withHistory,omitempty"`
+}
+
 type Config struct {
-	Version  int                `json:"version"`
-	Profiles map[string]Profile `json:"profiles"`
-	Rules    []Rule             `json:"rules,omitempty"`
+	Version  int                    `json:"version"`
+	Profiles map[string]Profile     `json:"profiles"`
+	Rules    []Rule                 `json:"rules,omitempty"`
+	Pending  map[string]Reservation `json:"pending,omitempty"`
 }
 
 func Dir() (string, error) {
@@ -73,7 +84,10 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("parsing config: %w", err)
 	}
 	if cfg.Version == 0 {
-		return nil, fmt.Errorf("legacy configuration; run claudio migrate")
+		if err := cfg.migrateLegacy(); err != nil {
+			return nil, err
+		}
+		return &cfg, nil
 	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -99,19 +113,10 @@ func (c *Config) Save() error {
 	return writeAtomic(filepath.Join(dir, ConfigFile), data)
 }
 
-// ErrSavePublished means the new configuration is visible despite a later error.
-var ErrSavePublished = errors.New("configuration already published")
-
 // writeAtomic publishes a complete file with a same-directory rename. Errors
 // before the rename leave the previous file intact. A directory sync failure
 // after the rename is reported explicitly: the new file is already visible.
 func writeAtomic(path string, data []byte) (err error) {
-	published := false
-	defer func() {
-		if published && err != nil {
-			err = errors.Join(ErrSavePublished, err)
-		}
-	}()
 	dir := filepath.Dir(path)
 	parent, err := os.Open(dir)
 	if err != nil {
@@ -127,7 +132,7 @@ func writeAtomic(path string, data []byte) (err error) {
 	if err != nil {
 		return fmt.Errorf("creating temporary config: %w", err)
 	}
-	closed := false
+	closed, published := false, false
 	defer func() {
 		if !closed {
 			if closeErr := f.Close(); closeErr != nil {

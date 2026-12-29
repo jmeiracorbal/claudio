@@ -52,7 +52,6 @@ func init() {
 		loginCmd,
 		removeCmd,
 		renameCmd,
-		migrateCmd,
 		switchCmd,
 		pinCmd,
 		doctorCmd,
@@ -70,13 +69,13 @@ func runRoot(_ *cobra.Command, _ []string) error {
 		return fmt.Errorf("no profiles found — run: claudio create <name>")
 	}
 
-	profileName, reason, err := resolver.ResolveEffective(cfg)
+	profileName, reason, err := resolver.Resolve(cfg)
 	if err != nil {
 		return err
 	}
 
 	if profileName == "" {
-		// Multiple profiles, no rule matched — hand off to interactive switch.
+		// No route matched; the user explicitly selects a profile.
 		return runSwitch(nil, nil)
 	}
 

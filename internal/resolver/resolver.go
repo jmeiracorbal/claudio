@@ -31,29 +31,19 @@ func Resolve(cfg *config.Config) (name, reason string, err error) {
 		return "", "", err
 	}
 	for _, rule := range cfg.Rules {
-		if matchPath(rule.Path, cwd) {
+		matched, err := rule.Match(cwd)
+		if err != nil {
+			return "", "", err
+		}
+		if matched {
 			name, ok := cfg.ProfileName(rule.Profile)
 			if !ok {
-				return "", "", fmt.Errorf("rule %q references unknown profile identity %q", rule.Path, rule.Profile)
+				return "", "", fmt.Errorf("rule %q references a missing profile", rule.Path)
 			}
 			return name, fmt.Sprintf("directory rule (%s)", rule.Path), nil
 		}
 	}
 	return "", "", nil
-}
-
-// ResolveEffective selects the sole profile only in the absence of a route.
-func ResolveEffective(cfg *config.Config) (name, reason string, err error) {
-	name, reason, err = Resolve(cfg)
-	if err != nil {
-		return "", "", err
-	}
-	if name == "" && len(cfg.Profiles) == 1 {
-		for only := range cfg.Profiles {
-			return only, "only profile", nil
-		}
-	}
-	return name, reason, nil
 }
 
 func ReadPin(cfg *config.Config, path string) (string, error) {
@@ -64,7 +54,7 @@ func ReadPin(cfg *config.Config, path string) (string, error) {
 	id := strings.TrimSpace(string(data))
 	name, ok := cfg.ProfileName(id)
 	if !ok {
-		return "", fmt.Errorf("project pin %s references unknown profile identity %q", path, id)
+		return "", fmt.Errorf("project pin %s references a missing profile; pin an existing profile or unpin the project", path)
 	}
 	return name, nil
 }
@@ -102,25 +92,4 @@ func ProjectOverridePath() (string, error) {
 		dir = parent
 	}
 	return "", os.ErrNotExist
-}
-
-// matchPath checks whether path falls under the given glob pattern.
-// Supports ~ expansion and ** for recursive matching.
-func matchPath(pattern, path string) bool {
-	expanded := config.ExpandPath(pattern)
-
-	if strings.HasSuffix(expanded, "/**") {
-		prefix := strings.TrimSuffix(expanded, "/**")
-		return path == prefix || strings.HasPrefix(path, prefix+string(filepath.Separator))
-	}
-
-	if strings.HasSuffix(expanded, "/*") {
-		prefix := strings.TrimSuffix(expanded, "/*")
-		rel := strings.TrimPrefix(path, prefix+string(filepath.Separator))
-		return strings.HasPrefix(path, prefix+string(filepath.Separator)) &&
-			!strings.Contains(rel, string(filepath.Separator))
-	}
-
-	matched, _ := filepath.Match(expanded, path)
-	return matched || path == expanded
 }

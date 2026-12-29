@@ -60,7 +60,7 @@ func TestRenamePreservesIdentityStorageAndRouting(t *testing.T) {
 	if err != nil || string(data) != original.ID+"\n" {
 		t.Fatalf("pin = %q, %v", data, err)
 	}
-	if name, _, err := resolver.ResolveEffective(renamed); err != nil || name != "office" {
+	if name, _, err := resolver.Resolve(renamed); err != nil || name != "office" {
 		t.Fatalf("pinned profile = %q, %v", name, err)
 	}
 	if err := Create("work"); err != nil {
@@ -73,13 +73,13 @@ func TestRenamePreservesIdentityStorageAndRouting(t *testing.T) {
 	if p := renamed.Profiles["work"]; p.ID == original.ID || p.ConfigDir == original.ConfigDir {
 		t.Fatal("reused display name reused an identity or directory")
 	}
-	if name, _, err := resolver.ResolveEffective(renamed); err != nil || name != "office" {
+	if name, _, err := resolver.Resolve(renamed); err != nil || name != "office" {
 		t.Fatalf("pin changed when display name reused: %q, %v", name, err)
 	}
 	if err := os.Remove(pin); err != nil {
 		t.Fatal(err)
 	}
-	if name, _, err := resolver.ResolveEffective(renamed); err != nil || name != "office" {
+	if name, _, err := resolver.Resolve(renamed); err != nil || name != "office" {
 		t.Fatalf("rule changed when display name reused: %q, %v", name, err)
 	}
 	if err := Remove("office"); err != nil {
@@ -101,61 +101,148 @@ func TestRenamePreservesIdentityStorageAndRouting(t *testing.T) {
 	if err := os.WriteFile(pin, []byte(original.ID+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if name, _, err := resolver.ResolveEffective(remaining); err == nil || name != "" {
+	if name, _, err := resolver.Resolve(remaining); err == nil || name != "" {
 		t.Fatalf("deleted identity resolved to another profile: %q, %v", name, err)
 	}
 }
 
-func TestAllocateKeepsInterruptedCopyDestination(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	cfg := config.New()
-	first, err := Allocate(cfg, "work")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(first.ConfigDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	second, err := Allocate(cfg, "work")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if second.ConfigDir != first.ConfigDir {
-		t.Fatal("unregistered copy destination was abandoned")
-	}
-}
-
-func TestAllocateResumesCopyAfterEarlierSlotIsFreed(t *testing.T) {
+func TestRecreatedProfileNeverReusesStorage(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	if err := Create("work"); err != nil {
-		t.Fatal(err)
-	}
-	if err := Rename("work", "office"); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	partial, err := Allocate(cfg, "work")
-	if err != nil {
+	old := cfg.Profiles["work"]
+	if err := Remove("work"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(partial.ConfigDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := Remove("office"); err != nil {
+	if err := Create("work"); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err = config.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	resumed, err := Allocate(cfg, "work")
+	current := cfg.Profiles["work"]
+	if current.ID == old.ID || current.ConfigDir == old.ConfigDir {
+		t.Fatal("profile identity or storage was reused")
+	}
+	if current.ConfigDir != filepath.Join(filepath.Dir(filepath.Dir(old.ConfigDir)), current.ID, "claude") {
+		t.Fatal("storage does not derive from profile identity")
+	}
+}
+
+func TestCopyResumesOnlyItsReservedDestination(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if err := Create("source"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resumed.ConfigDir != partial.ConfigDir {
-		t.Fatal("abandoned the existing partial copy")
+	src := cfg.Profiles["source"].ConfigDir
+	if err := os.WriteFile(filepath.Join(src, "notes.md"), []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(src, ".claude.json")
+	if err := os.WriteFile(state, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Copy("work", "source", false, false); err == nil {
+		t.Fatal("copy should fail on invalid source state")
+	}
+	cfg, err = config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, ok := cfg.Pending["work"]
+	if !ok {
+		t.Fatal("copy reservation was lost")
+	}
+	if _, ok := cfg.Profiles["work"]; ok {
+		t.Fatal("incomplete profile was published")
+	}
+	dst := pending.Profile.ConfigDir
+	original, err := os.ReadFile(filepath.Join(dst, "notes.md"))
+	if err != nil || string(original) != "original" {
+		t.Fatalf("partial copy = %q, %v", original, err)
+	}
+	if err := Copy("work", "source", false, true); err == nil {
+		t.Fatal("copy resumed with different history options")
+	}
+	if err := Create("work"); err == nil {
+		t.Fatal("creation adopted an incomplete copy")
+	}
+	if err := Rename("source", "renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(state, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Copy("work", "renamed", false, false); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Profiles["work"] != pending.Profile || len(cfg.Pending) != 0 {
+		t.Fatal("copy did not publish its reserved identity and clear its reservation")
+	}
+}
+
+func TestRemoveCancelsIncompleteProfile(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cfg := config.New()
+	p, err := reserve(cfg, "work", config.Reservation{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareStorage(p.ConfigDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := Remove("work"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Pending) != 0 || len(cfg.Profiles) != 0 {
+		t.Fatal("cancelled reservation remains registered")
+	}
+	if _, err := os.Lstat(filepath.Dir(p.ConfigDir)); !os.IsNotExist(err) {
+		t.Fatalf("cancelled storage remains: %v", err)
+	}
+}
+
+func TestCreateDoesNotAdoptUnregisteredStorage(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	old, err := config.StorageDir("work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(old, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "old"), []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Create("work"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Profiles["work"].ConfigDir == old {
+		t.Fatal("adopted unregistered directory")
+	}
+	if _, err := os.Stat(filepath.Join(old, "old")); err != nil {
+		t.Fatal(err)
 	}
 }
