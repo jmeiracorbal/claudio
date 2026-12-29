@@ -143,7 +143,7 @@ claudio status --json       # for scripts
   work        team    ok             7% ░░░░░░░░░░  17:40        11% █░░░░░░░░░  Sun 09:00
 ```
 
-Usage is read from Anthropic's OAuth usage endpoint with the token Claude Code stored for each profile (macOS Keychain, or `.credentials.json` on Linux); it does not consume tokens. claudio never refreshes a token: when one has expired the state is `expired`, and launching the profile once refreshes it. `none` means the profile has never logged in.
+Usage is read from Anthropic's OAuth usage endpoint with the token Claude Code stored for each profile (macOS Keychain, or `.credentials.json` on Linux; Claudio does not switch between stores); it does not consume tokens. claudio never refreshes a token: when one has expired the state is `expired`, and launching the profile once refreshes it. `none` means the profile has never logged in.
 
 ## Default model per profile
 
@@ -261,6 +261,10 @@ claudio login personal
 claudio remove <name>
 claudio copy --to-profile=<name> --from-local
 ```
+
+### `claudio remove` reports a matching Keychain item on macOS
+
+Claudio refuses to delete an entry using only its truncated service hash, and retains the profile until the matching item is absent. Verify that Claude Code is using the intended account before signing out of that profile. On Linux, the managed credentials file is removed with the profile directory.
 
 ## License
 

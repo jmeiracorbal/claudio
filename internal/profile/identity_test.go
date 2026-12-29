@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/jmeiracorbal/claudio/internal/config"
-	"github.com/jmeiracorbal/claudio/internal/limits"
+	"github.com/jmeiracorbal/claudio/internal/credentials"
 	"github.com/jmeiracorbal/claudio/internal/resolver"
 )
 
@@ -52,7 +52,7 @@ func TestRenamePreservesIdentityStorageAndRouting(t *testing.T) {
 	if err != nil || string(got) != contents {
 		t.Fatalf("profile contents = %q, %v", got, err)
 	}
-	if limits.KeychainService(original.ConfigDir) != limits.KeychainService(renamed.Profiles["office"].ConfigDir) {
+	if credentials.KeychainService(original.ConfigDir) != credentials.KeychainService(renamed.Profiles["office"].ConfigDir) {
 		t.Fatal("Keychain service changed")
 	}
 	pin := filepath.Join(project, ".claudio-account")

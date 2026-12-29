@@ -49,6 +49,7 @@ func isProfileOverride(name string) bool {
 
 	switch name {
 	case configDirVariable,
+		"CLAUDE_SECURESTORAGE_CONFIG_DIR",
 		"CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
 		"CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
 		"CLAUDE_CODE_USE_ANTHROPIC_AWS",
