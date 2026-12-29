@@ -41,7 +41,10 @@ func runSwitch(_ *cobra.Command, _ []string) error {
 	}
 	sort.Strings(names)
 
-	active, _ := resolver.Resolve(cfg)
+	active, _, err := resolver.Resolve(cfg)
+	if err != nil {
+		return err
+	}
 
 	var chosen string
 	if fzfPath, err := exec.LookPath("fzf"); err == nil {

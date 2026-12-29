@@ -2,10 +2,7 @@ package cmd
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 
-	"github.com/jmeiracorbal/claudio/internal/config"
 	"github.com/jmeiracorbal/claudio/internal/profile"
 	"github.com/spf13/cobra"
 )
@@ -56,67 +53,10 @@ func init() {
 }
 
 func runCopy(_ *cobra.Command, _ []string) error {
-	name := copyToProfile
-	cfg, err := config.Load()
-	if err != nil {
+	if err := profile.Copy(copyToProfile, copyFrom, copyFromLocal, copyHistory); err != nil {
 		return err
 	}
-	if _, exists := cfg.Profiles[name]; exists {
-		return fmt.Errorf("profile %q already exists", name)
-	}
-
-	src, state, err := copySource(cfg)
-	if err != nil {
-		return err
-	}
-	if copyFromLocal {
-		if existing, ok := profile.FindOriginAccount(cfg); ok {
-			return fmt.Errorf("the local installation is already copied as origin account %q", existing)
-		}
-	}
-
-	dst, err := profile.DefaultConfigDir(name)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dst, 0755); err != nil {
-		return fmt.Errorf("creating profile directory: %w", err)
-	}
-	if err := profile.CopyConfig(src, dst, copyHistory); err != nil {
-		return err
-	}
-	if err := profile.CopyState(state, dst, copyHistory); err != nil {
-		return err
-	}
-	if err := profile.RewritePaths(dst, src); err != nil {
-		return fmt.Errorf("rewriting paths: %w", err)
-	}
-
-	cfg.Profiles[name] = config.Profile{ConfigDir: dst, OriginAccount: copyFromLocal}
-	if err := cfg.Save(); err != nil {
-		return err
-	}
-
-	fmt.Printf("Copied %s → %s\n", src, dst)
-	fmt.Printf("Profile %q created.\n", name)
-	fmt.Printf("\nTo authenticate: claudio login %s\n", name)
+	fmt.Printf("Profile %q created.\n", copyToProfile)
+	fmt.Printf("\nTo authenticate: claudio login %s\n", copyToProfile)
 	return nil
-}
-
-// copySource returns the config dir to copy and its .claude.json, which for
-// the local installation lives outside it (~/.claude.json).
-func copySource(cfg *config.Config) (dir, state string, err error) {
-	if copyFrom != "" {
-		dir, err = cfg.ProfileConfigDir(copyFrom)
-		return dir, filepath.Join(dir, ".claude.json"), err
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", "", err
-	}
-	dir = filepath.Join(home, ".claude")
-	if _, err := os.Stat(dir); err != nil {
-		return "", "", fmt.Errorf("local installation not found: %s", dir)
-	}
-	return dir, filepath.Join(home, ".claude.json"), nil
 }

@@ -5,85 +5,65 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 
 	"github.com/jmeiracorbal/claudio/internal/config"
 )
-
-var profileNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
-
-// ValidateName keeps profile names portable and prevents path traversal when
-// they are embedded in ~/.claudio/profiles/<name>/claude.
-func ValidateName(name string) error {
-	if !profileNamePattern.MatchString(name) {
-		return fmt.Errorf("invalid profile name %q: use 1-64 letters, numbers, dots, underscores or hyphens, starting with a letter or number", name)
-	}
-	return nil
-}
-
-func DefaultConfigDir(name string) (string, error) {
-	if err := ValidateName(name); err != nil {
-		return "", err
-	}
-	dir, err := config.Dir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "profiles", name, "claude"), nil
-}
-
-// Create registers a profile with an empty config directory. Claude builds
-// its own layout there on first launch, so the profile is fully independent.
-func Create(name string) error {
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
-	if _, exists := cfg.Profiles[name]; exists {
-		return fmt.Errorf("profile %q already exists", name)
-	}
-
-	profileDir, err := DefaultConfigDir(name)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(profileDir, 0755); err != nil {
-		return fmt.Errorf("creating profile directory: %w", err)
-	}
-
-	cfg.Profiles[name] = config.Profile{ConfigDir: profileDir}
-	return cfg.Save()
-}
 
 func Remove(name string) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
-	p, ok := cfg.Profiles[name]
-	if !ok {
-		return fmt.Errorf("profile %q not found", name)
+	p, ready := cfg.Profiles[name]
+	if !ready {
+		reservation, ok := cfg.Pending[name]
+		if !ok {
+			return fmt.Errorf("profile %q not found", name)
+		}
+		p = reservation.Profile
 	}
 
-	dir := config.ExpandPath(p.ConfigDir)
-	removePath := dir
-
-	// Profiles created by claudio use a wrapper directory
-	// ~/.claudio/profiles/<name>/. Remove the complete wrapper so deleting a
-	// profile does not leave an empty directory behind. Custom/legacy config
-	// paths are limited to their configured directory.
-	if expectedDir, err := DefaultConfigDir(name); err == nil &&
-		filepath.Clean(dir) == filepath.Clean(expectedDir) {
-		removePath = filepath.Dir(expectedDir)
+	dir := filepath.Clean(config.ExpandPath(p.ConfigDir))
+	root, err := config.Dir()
+	if err != nil {
+		return err
 	}
-
-	if err := os.RemoveAll(removePath); err != nil {
+	wrapper := filepath.Dir(dir)
+	managed := filepath.Base(dir) == "claude" && filepath.Dir(wrapper) == filepath.Join(root, "profiles")
+	if managed {
+		if err := checkManagedStorage(dir); err != nil {
+			return err
+		}
+	}
+	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("removing profile directory: %w", err)
 	}
+	// The storage slot belongs to the original allocation, not the current
+	// display name. Only remove an empty wrapper; never delete sibling data.
+	if managed {
+		entries, err := os.ReadDir(wrapper)
+		if err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("reading profile wrapper: %w", err)
+		}
+		if err == nil && len(entries) == 0 {
+			if err := os.Remove(wrapper); err != nil {
+				return fmt.Errorf("removing empty profile wrapper: %w", err)
+			}
+		}
+	}
 	delete(cfg.Profiles, name)
+	delete(cfg.Pending, name)
+	kept := cfg.Rules[:0]
+	for _, rule := range cfg.Rules {
+		if rule.Profile != p.ID {
+			kept = append(kept, rule)
+		}
+	}
+	cfg.Rules = kept
 	return cfg.Save()
 }
 
+// Rename changes only the display name; identity, directory and routing stay intact.
 func Rename(old, newName string) error {
 	cfg, err := config.Load()
 	if err != nil {
@@ -93,37 +73,20 @@ func Rename(old, newName string) error {
 	if !ok {
 		return fmt.Errorf("profile %q not found", old)
 	}
+	if err := config.ValidateName(newName); err != nil {
+		return err
+	}
+	if old == newName {
+		return nil
+	}
 	if _, exists := cfg.Profiles[newName]; exists {
 		return fmt.Errorf("profile %q already exists", newName)
 	}
-
-	oldDir := config.ExpandPath(p.ConfigDir)
-	newDir, err := DefaultConfigDir(newName)
-	if err != nil {
-		return err
+	if _, exists := cfg.Pending[newName]; exists {
+		return fmt.Errorf("profile %q has an unfinished operation", newName)
 	}
-	if err := os.MkdirAll(filepath.Dir(newDir), 0755); err != nil {
-		return fmt.Errorf("creating profile directory: %w", err)
-	}
-	if err := os.Rename(oldDir, newDir); err != nil {
-		return fmt.Errorf("renaming directory: %w", err)
-	}
-	// Drop the old profiles/<name>/ wrapper; fails harmlessly if not empty.
-	_ = os.Remove(filepath.Dir(oldDir))
-	if err := RewritePaths(newDir, oldDir); err != nil {
-		return fmt.Errorf("rewriting paths: %w", err)
-	}
-
-	p.ConfigDir = newDir
 	cfg.Profiles[newName] = p
 	delete(cfg.Profiles, old)
-
-	for i, rule := range cfg.Rules {
-		if rule.Profile == old {
-			cfg.Rules[i].Profile = newName
-		}
-	}
-
 	return cfg.Save()
 }
 

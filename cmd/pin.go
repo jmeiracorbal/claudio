@@ -42,10 +42,7 @@ func runPin(_ *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if _, ok := cfg.Profiles[name]; !ok {
-		return fmt.Errorf("profile %q not found", name)
-	}
-	if err := os.WriteFile(pinFile, []byte(name+"\n"), 0644); err != nil {
+	if err := resolver.Pin(cfg, ".", name); err != nil {
 		return err
 	}
 	fmt.Printf("Pinned: this directory will use profile %q.\n", name)
@@ -55,9 +52,12 @@ func runPin(_ *cobra.Command, args []string) error {
 
 func runUnpin(_ *cobra.Command, _ []string) error {
 	path, err := resolver.ProjectOverridePath()
-	if err != nil {
+	if os.IsNotExist(err) {
 		fmt.Println("No .claudio-account file found in this project.")
 		return nil
+	}
+	if err != nil {
+		return err
 	}
 	if err := os.Remove(path); err != nil {
 		return err

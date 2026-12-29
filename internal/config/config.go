@@ -15,6 +15,7 @@ const (
 )
 
 type Profile struct {
+	ID            string `json:"id"`
 	ConfigDir     string `json:"configDir"`
 	DefaultModel  string `json:"defaultModel,omitempty"`
 	OriginAccount bool   `json:"origin_account,omitempty"`
@@ -25,9 +26,21 @@ type Rule struct {
 	Profile string `json:"profile"`
 }
 
+// Reservation tracks a profile being prepared in its final directory.
+// It is not a selectable profile until the operation completes.
+type Reservation struct {
+	Profile     Profile `json:"profile"`
+	Copy        bool    `json:"copy,omitempty"`
+	SourceID    string  `json:"sourceId,omitempty"`
+	SourceDir   string  `json:"sourceDir,omitempty"`
+	WithHistory bool    `json:"withHistory,omitempty"`
+}
+
 type Config struct {
-	Profiles map[string]Profile `json:"profiles"`
-	Rules    []Rule             `json:"rules,omitempty"`
+	Version  int                    `json:"version"`
+	Profiles map[string]Profile     `json:"profiles"`
+	Rules    []Rule                 `json:"rules,omitempty"`
+	Pending  map[string]Reservation `json:"pending,omitempty"`
 }
 
 func Dir() (string, error) {
@@ -61,7 +74,7 @@ func Load() (*Config, error) {
 	}
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return &Config{Profiles: make(map[string]Profile)}, nil
+		return New(), nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reading config: %w", err)
@@ -70,13 +83,22 @@ func Load() (*Config, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("parsing config: %w", err)
 	}
-	if cfg.Profiles == nil {
-		cfg.Profiles = make(map[string]Profile)
+	if cfg.Version == 0 {
+		if err := cfg.migrateLegacy(); err != nil {
+			return nil, err
+		}
+		return &cfg, nil
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, err
 	}
 	return &cfg, nil
 }
 
 func (c *Config) Save() error {
+	if err := c.Validate(); err != nil {
+		return err
+	}
 	dir, err := Dir()
 	if err != nil {
 		return err

@@ -24,37 +24,38 @@ func runList(_ *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	if len(cfg.Profiles) == 0 {
+	if len(cfg.Profiles) == 0 && len(cfg.Pending) == 0 {
 		fmt.Println("No profiles found. Run: claudio create <name>")
 		return nil
 	}
 
-	active, _ := resolver.Resolve(cfg)
+	active, _, routeErr := resolver.Resolve(cfg)
 
-	names := make([]string, 0, len(cfg.Profiles))
+	names := make([]string, 0, len(cfg.Profiles)+len(cfg.Pending))
 	for n := range cfg.Profiles {
+		names = append(names, n)
+	}
+	for n := range cfg.Pending {
 		names = append(names, n)
 	}
 	sort.Strings(names)
 
 	maxLen := 4
 	for _, n := range names {
-		if len(n) > maxLen {
-			maxLen = len(n)
-		}
+		maxLen = max(maxLen, len(n))
 	}
 
-	fmt.Printf("  %-*s  %-8s  %s\n", maxLen, "NAME", "STATUS", "ACTIVE")
-	fmt.Printf("  %-*s  %-8s  %s\n", maxLen, "----", "------", "------")
+	fmt.Printf("  %-*s  %-10s  %s\n", maxLen, "NAME", "STATUS", "ACTIVE")
 	for _, n := range names {
-		p := cfg.Profiles[n]
-		dir := config.ExpandPath(p.ConfigDir)
-		status := profile.Status(dir)
+		status := "incomplete"
+		if p, ready := cfg.Profiles[n]; ready {
+			status = profile.Status(config.ExpandPath(p.ConfigDir))
+		}
 		marker := ""
 		if n == active {
 			marker = "*"
 		}
-		fmt.Printf("  %-*s  %-8s  %s\n", maxLen, n, status, marker)
+		fmt.Printf("  %-*s  %-10s  %s\n", maxLen, n, status, marker)
 	}
-	return nil
+	return routeErr
 }

@@ -40,15 +40,15 @@ func Apply(src, dst, stateDst string, now time.Time) (Result, error) {
 }
 
 type transaction struct {
-	src         string
-	dst         string
-	stateDst    string
-	configBak   string
-	stateBak    string
-	hadConfig   bool
-	hadState    bool
-	backedConfig bool
-	backedState  bool
+	src            string
+	dst            string
+	stateDst       string
+	configBak      string
+	stateBak       string
+	hadConfig      bool
+	hadState       bool
+	backedConfig   bool
+	backedState    bool
 	installStarted bool
 	installedState bool
 	committed      bool
@@ -67,7 +67,7 @@ func apply(src, dst, stateDst string, now time.Time, ops operations) (result Res
 		stateDst:  stateDst,
 		configBak: dst + ".bak." + stamp,
 		stateBak:  stateDst + ".bak." + stamp,
-		ops:        ops,
+		ops:       ops,
 	}
 
 	if err := tx.preflight(); err != nil {

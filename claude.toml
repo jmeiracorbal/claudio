@@ -60,7 +60,7 @@ state_keys = ["mcpServers"]
 history_state_keys = ["projects"]
 
 # Files that store absolute paths to their config directory (hook commands,
-# plugin locations). copy, rename and restore rewrite them to the destination.
+# plugin locations). copy and restore rewrite them to the destination.
 rewrite_paths_in = [
   "settings.json",
   "plugins/installed_plugins.json",

@@ -11,7 +11,8 @@ import (
 func TestSaveRoundTrip(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	cfg := &Config{
-		Profiles: map[string]Profile{"work": {ConfigDir: "/work/claude", DefaultModel: "sonnet", OriginAccount: true}},
+		Version:  CurrentVersion,
+		Profiles: map[string]Profile{"work": {ID: "work", ConfigDir: "/work/claude", DefaultModel: "sonnet", OriginAccount: true}},
 		Rules:    []Rule{{Path: "/work/**", Profile: "work"}},
 	}
 	if err := cfg.Save(); err != nil {
