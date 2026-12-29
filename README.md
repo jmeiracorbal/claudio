@@ -178,7 +178,9 @@ claudio exec work -- npx skills add <owner/repo> -g
 claudio exec work -- mnemo setup refresh --agent=claudecode
 ```
 
-It replaces any `CLAUDE_CONFIG_DIR` already in the environment, so it also targets the right profile when run from inside another profile's session.
+All profile launches, including `exec`, replace any inherited `CLAUDE_CONFIG_DIR` and remove inherited Anthropic, Claude OAuth, model/provider routing and known cloud credential-selector variables (for example `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` and `AWS_PROFILE`). Configure Claude authentication and provider selection in the profile's native Claude Code settings or login flow, not in the launching shell. Claudio does not modify those settings. `claudio doctor` reports excluded variable names without their values.
+
+Other environment variables, including ordinary development tools and proxy settings, remain available. This is not a security sandbox: provider SDKs can still use shared credential stores, and Claude Code continues to apply project and managed settings.
 
 Installers that ignore `CLAUDE_CONFIG_DIR` keep writing to `~/.claude` or `~/.claude.json`, even through `claudio exec`. Some honor it only in part: `mnemo setup` puts its skill and `CLAUDE.md` block in the profile but its MCP server in `~/.claude.json`, and `codegraph install` writes only to `~/.claude.json`. Check the profile afterwards with `claudio work mcp list` and register any missing MCP server with `claudio work mcp add`:
 

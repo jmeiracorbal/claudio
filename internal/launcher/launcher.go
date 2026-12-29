@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -38,41 +39,36 @@ func WithModel(model string, args []string) []string {
 // Command builds the Claude process used by the full-screen manager. Bubble Tea
 // runs it as a child so it can restore the terminal before handing off control.
 func Command(configDir string, args []string) (*exec.Cmd, error) {
-	claude, err := exec.LookPath("claude")
-	if err != nil {
-		return nil, fmt.Errorf("claude not found in PATH — is Claude Code installed?")
-	}
 	// Keep the local installation's CLAUDE.md out of the profile (claude.toml,
 	// [launch]). A --settings passed by the user comes later and wins.
 	settings, err := profile.LaunchSettings()
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(claude, append([]string{"--settings", settings}, args...)...)
-	cmd.Env = Env(configDir)
-	return cmd, nil
+	return profileCommand(configDir, "claude", append([]string{"--settings", settings}, args...))
 }
 
 // Exec replaces the current process with an arbitrary program running against
 // the profile, so installers that honor CLAUDE_CONFIG_DIR write into it.
 func Exec(configDir, name string, args []string) error {
-	path, err := exec.LookPath(name)
+	cmd, err := profileCommand(configDir, name, args)
 	if err != nil {
-		return fmt.Errorf("%s not found in PATH", name)
+		return err
 	}
-	return syscall.Exec(path, append([]string{name}, args...), Env(configDir))
+	return syscall.Exec(cmd.Path, cmd.Args, cmd.Env)
 }
 
-// Env returns the current environment with CLAUDE_CONFIG_DIR set to configDir.
-// An inherited CLAUDE_CONFIG_DIR (e.g. when called from inside a profile
-// session) is dropped rather than shadowed: with duplicate keys many runtimes
-// read the first one.
-func Env(configDir string) []string {
-	env := make([]string, 0, len(os.Environ())+1)
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") {
-			env = append(env, kv)
-		}
+// profileCommand is the sole construction path for profile-bound processes.
+// Every execution mode receives the same environment policy.
+func profileCommand(configDir, name string, args []string) (*exec.Cmd, error) {
+	if !filepath.IsAbs(configDir) || strings.ContainsRune(configDir, 0) {
+		return nil, fmt.Errorf("profile configuration directory must be an absolute path")
 	}
-	return append(env, "CLAUDE_CONFIG_DIR="+configDir)
+	cmd := exec.Command(name, args...)
+	if cmd.Err != nil {
+		return nil, fmt.Errorf("resolving executable %q: %w", name, cmd.Err)
+	}
+	env, _ := FilterEnvironment(os.Environ())
+	cmd.Env = append(env, configDirVariable+"="+configDir)
+	return cmd, nil
 }

@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -39,5 +40,26 @@ func TestEndpointReachable(t *testing.T) {
 	l.Close()
 	if ok, _ := endpointReachable("http://" + addr); ok {
 		t.Fatal("closed endpoint reported reachable")
+	}
+}
+
+func TestCheckBaseURLDoesNotExposeCredentials(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	rawURL := "http://secret-user:secret-password@" + l.Addr().String() + "/secret-path?token=secret-query"
+	called := false
+	checkBaseURL("profile", "settings.json", rawURL, func(label, value string) {
+		called = true
+		if value != l.Addr().String() || strings.Contains(label+value, "secret") {
+			t.Fatal("endpoint diagnostic exposes URL credentials")
+		}
+	}, func(_, _, _ string) {
+		t.Fatal("listening endpoint reported unreachable")
+	})
+	if !called {
+		t.Fatal("missing endpoint diagnostic")
 	}
 }
