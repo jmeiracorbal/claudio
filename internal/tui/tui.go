@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -81,12 +83,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "y", "enter":
 				if m.selected < len(m.profiles) {
 					name := m.profiles[m.selected]
-					if err := profile.Remove(name); err != nil {
+					if err := profile.Remove(profile.Selection{Name: name, ID: m.cfg.Profiles[name].ID}); err != nil {
 						m.message = err.Error()
 					} else {
 						m.message = "Removed profile " + name
-						m.refresh()
 					}
+					m.refresh()
 				}
 				m.confirm = false
 			case "n", "esc":
@@ -213,7 +215,17 @@ func (m model) activate() (tea.Model, tea.Cmd) {
 }
 
 func (m model) launch(name string) (tea.Model, tea.Cmd) {
-	dir, err := m.cfg.ProfileConfigDir(name)
+	cfg, err := config.Load()
+	if err != nil {
+		m.message = err.Error()
+		return m, nil
+	}
+	if p, ok := cfg.Profiles[name]; !ok || p.ID != m.cfg.Profiles[name].ID {
+		m.refresh()
+		m.message = "Profile changed; select it again"
+		return m, nil
+	}
+	dir, err := cfg.ProfileConfigDir(name)
 	if err != nil {
 		m.message = err.Error()
 		return m, nil
@@ -261,7 +273,7 @@ func (m *model) updateInput(key string) tea.Cmd {
 				m.message = "Profile name is required"
 				break
 			}
-			if err := profile.Rename(old, name); err != nil {
+			if err := profile.Rename(profile.Selection{Name: old, ID: m.cfg.Profiles[old].ID}, name); err != nil {
 				m.message = err.Error()
 			} else {
 				m.message = "Renamed " + old + " to " + name
@@ -285,8 +297,15 @@ func (m *model) updateInput(key string) tea.Cmd {
 				break
 			}
 			path, name := m.input, m.profiles[min(max(m.selected, 0), len(m.profiles)-1)]
-			m.cfg.Rules = append(m.cfg.Rules, config.Rule{Path: path, Profile: m.cfg.Profiles[name].ID})
-			if err := m.cfg.Save(); err != nil {
+			id := m.cfg.Profiles[name].ID
+			err := config.WithRegistry(func(cfg *config.Config, save func() error) error {
+				if p, ok := cfg.Profiles[name]; !ok || p.ID != id {
+					return fmt.Errorf("profile %q changed; select it again", name)
+				}
+				cfg.Rules = append(cfg.Rules, config.Rule{Path: path, Profile: id})
+				return save()
+			})
+			if err != nil {
 				m.message = err.Error()
 			} else {
 				m.message = "Added route " + path + " → " + name
@@ -339,29 +358,36 @@ func (m *model) pinSelected() {
 		return
 	}
 	name := m.profiles[min(max(m.selected, 0), len(m.profiles)-1)]
-	if err := resolverpkg.Pin(m.cfg, m.cwd, name); err != nil {
+	id := m.cfg.Profiles[name].ID
+	err := config.WithRegistry(func(cfg *config.Config, _ func() error) error {
+		if p, ok := cfg.Profiles[name]; !ok || p.ID != id {
+			return fmt.Errorf("profile %q changed; select it again", name)
+		}
+		return resolverpkg.Pin(cfg, m.cwd, name)
+	})
+	if err != nil {
 		m.message = err.Error()
 	} else {
 		m.message = "Pinned this project to " + name
-		m.refresh()
 	}
+	m.refresh()
 }
 
 func (m *model) unpin() {
-	path, err := resolverpkg.ProjectOverridePath()
-	if os.IsNotExist(err) {
+	err := config.WithRegistry(func(_ *config.Config, _ func() error) error {
+		path, err := resolverpkg.ProjectOverridePath()
+		if err != nil {
+			return err
+		}
+		return os.Remove(path)
+	})
+	if errors.Is(err, os.ErrNotExist) {
 		m.message = "No project pin found in this project"
-		return
-	}
-	if err != nil {
+	} else if err != nil {
 		m.message = err.Error()
-		return
+	} else {
+		m.message = "Removed project pin"
 	}
-	if err := os.Remove(path); err != nil {
-		m.message = err.Error()
-		return
-	}
-	m.message = "Removed project pin"
 	m.refresh()
 }
 
@@ -371,8 +397,14 @@ func (m *model) removeRule() {
 		return
 	}
 	rule := m.cfg.Rules[m.selected]
-	m.cfg.Rules = append(m.cfg.Rules[:m.selected], m.cfg.Rules[m.selected+1:]...)
-	if err := m.cfg.Save(); err != nil {
+	err := config.WithRegistry(func(cfg *config.Config, save func() error) error {
+		if !slices.Equal(cfg.Rules, m.cfg.Rules) {
+			return fmt.Errorf("directory rules changed; select the rule again")
+		}
+		cfg.Rules = slices.Delete(cfg.Rules, m.selected, m.selected+1)
+		return save()
+	})
+	if err != nil {
 		m.message = err.Error()
 	} else {
 		m.message = "Removed route " + rule.Path

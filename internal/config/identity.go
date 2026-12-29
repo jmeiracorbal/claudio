@@ -244,5 +244,5 @@ func (c *Config) migrateLegacy() error {
 		c.Profiles[name] = p
 	}
 	c.Version = CurrentVersion
-	return c.Save()
+	return c.save()
 }

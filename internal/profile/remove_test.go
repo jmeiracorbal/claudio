@@ -1,6 +1,7 @@
 package profile
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -44,17 +45,25 @@ func assertRemovalMarker(t *testing.T, path string) {
 
 func assertRemovalRejected(t *testing.T, before *config.Config, markers ...string) {
 	t.Helper()
-	if err := Remove("work"); err == nil {
+	if err := Remove(Selection{Name: "work"}); err == nil {
 		t.Fatal("unsafe removal succeeded")
 	}
 	for _, path := range markers {
 		assertRemovalMarker(t, path)
 	}
-	after, err := config.Load()
+	path, err := config.Path()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(before, after) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var after config.Config
+	if err := json.Unmarshal(data, &after); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(before, &after) {
 		t.Fatal("rejected removal changed the registry")
 	}
 }
@@ -66,7 +75,7 @@ func TestRemoveRejectsCustomDirectory(t *testing.T) {
 	original := writeRemovalMarker(t, p.ConfigDir)
 	p.ConfigDir = external
 	cfg.Profiles["work"] = p
-	if err := cfg.Save(); err != nil {
+	if err := saveFixture(cfg); err != nil {
 		t.Fatal(err)
 	}
 	assertRemovalRejected(t, cfg, marker, original)
@@ -82,7 +91,7 @@ func TestRemoveRejectsAnotherStorageIdentity(t *testing.T) {
 	original := writeRemovalMarker(t, p.ConfigDir)
 	p.ConfigDir = other
 	cfg.Profiles["work"] = p
-	if err := cfg.Save(); err != nil {
+	if err := saveFixture(cfg); err != nil {
 		t.Fatal(err)
 	}
 	assertRemovalRejected(t, cfg, marker, original)
@@ -132,7 +141,7 @@ func TestRemoveUnlinksInternalSymlinkWithoutRemovingTarget(t *testing.T) {
 	if err := os.Symlink(external, filepath.Join(p.ConfigDir, "skills")); err != nil {
 		t.Fatal(err)
 	}
-	if err := Remove("work"); err != nil {
+	if err := Remove(Selection{Name: "work"}); err != nil {
 		t.Fatal(err)
 	}
 	assertRemovalMarker(t, marker)
@@ -144,13 +153,13 @@ func TestRemoveUnlinksInternalSymlinkWithoutRemovingTarget(t *testing.T) {
 func TestRemoveMissingStorageClearsRegistration(t *testing.T) {
 	cfg, p := removalFixture(t)
 	cfg.Rules = []config.Rule{{Path: "/work/**", Profile: p.ID}}
-	if err := cfg.Save(); err != nil {
+	if err := saveFixture(cfg); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.RemoveAll(filepath.Dir(p.ConfigDir)); err != nil {
 		t.Fatal(err)
 	}
-	if err := Remove("work"); err != nil {
+	if err := Remove(Selection{Name: "work"}); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.Load()
@@ -176,10 +185,10 @@ func TestRemoveMigratedProfileUsesOriginalIdentity(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"profiles":{"work":{"configDir":"~/.claudio/profiles/work/claude"}}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := Rename("work", "office"); err != nil {
+	if err := Rename(Selection{Name: "work"}, "office"); err != nil {
 		t.Fatal(err)
 	}
-	if err := Remove("office"); err != nil {
+	if err := Remove(Selection{Name: "office"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(filepath.Dir(dir)); !os.IsNotExist(err) {

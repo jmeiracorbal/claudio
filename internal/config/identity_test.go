@@ -124,7 +124,7 @@ func TestInvalidDirectoryRuleRejected(t *testing.T) {
 	cfg.Profiles["work"] = Profile{ID: "work", ConfigDir: filepath.Join(t.TempDir(), "work")}
 	for _, pattern := range []string{"", "/bad/[", "/bad/[/**"} {
 		cfg.Rules = []Rule{{Path: pattern, Profile: "work"}}
-		if err := cfg.Save(); err == nil {
+		if err := saveFixture(cfg); err == nil {
 			t.Fatalf("accepted invalid rule %q", pattern)
 		}
 	}

@@ -11,59 +11,61 @@ import (
 
 // Remove deletes only the storage assigned to the registered identity. Custom
 // directories are not owned by Claudio and must never be deleted by it.
-func Remove(name string) (err error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return err
-	}
-	homeRoot, err := os.OpenRoot(home)
-	if err != nil {
-		return fmt.Errorf("opening home directory: %w", err)
-	}
-	defer func() { err = errors.Join(err, homeRoot.Close()) }()
-	registry, err := openStorageDirectory(homeRoot, config.DirName)
-	if err != nil {
-		return err
-	}
-	if registry == nil {
-		return fmt.Errorf("profile %q not found", name)
-	}
-	defer func() { err = errors.Join(err, registry.Close()) }()
-
-	cfg, err := config.Load()
-	if err != nil {
-		return err
-	}
-	p, ready := cfg.Profiles[name]
-	if !ready {
-		reservation, ok := cfg.Pending[name]
-		if !ok {
+func Remove(target Selection) error {
+	name := target.Name
+	return config.WithRegistry(func(cfg *config.Config, save func() error) (err error) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		homeRoot, err := os.OpenRoot(home)
+		if err != nil {
+			return fmt.Errorf("opening home directory: %w", err)
+		}
+		defer func() { err = errors.Join(err, homeRoot.Close()) }()
+		registry, err := openStorageDirectory(homeRoot, config.DirName)
+		if err != nil {
+			return err
+		}
+		if registry == nil {
 			return fmt.Errorf("profile %q not found", name)
 		}
-		p = reservation.Profile
-	}
+		defer func() { err = errors.Join(err, registry.Close()) }()
 
-	expected, err := config.StorageDir(p.ID)
-	if err != nil {
-		return err
-	}
-	if config.ExpandPath(p.ConfigDir) != expected {
-		return fmt.Errorf("profile %q does not use its managed storage; refusing to remove its directory", name)
-	}
-	if err := removeStorage(registry, p.ID); err != nil {
-		return err
-	}
-
-	delete(cfg.Profiles, name)
-	delete(cfg.Pending, name)
-	kept := cfg.Rules[:0]
-	for _, rule := range cfg.Rules {
-		if rule.Profile != p.ID {
-			kept = append(kept, rule)
+		p, ready := cfg.Profiles[name]
+		if !ready {
+			reservation, ok := cfg.Pending[name]
+			if !ok {
+				return fmt.Errorf("profile %q not found", name)
+			}
+			p = reservation.Profile
 		}
-	}
-	cfg.Rules = kept
-	return cfg.Save()
+
+		if err := target.check(p); err != nil {
+			return err
+		}
+		expected, err := config.StorageDir(p.ID)
+		if err != nil {
+			return err
+		}
+		if config.ExpandPath(p.ConfigDir) != expected {
+			return fmt.Errorf("profile %q does not use its managed storage; refusing to remove its directory", name)
+		}
+		if err := removeStorage(registry, p.ID); err != nil {
+			return err
+		}
+
+		delete(cfg.Profiles, name)
+		delete(cfg.Pending, name)
+		kept := cfg.Rules[:0]
+		for _, rule := range cfg.Rules {
+			if rule.Profile != p.ID {
+				kept = append(kept, rule)
+			}
+		}
+		cfg.Rules = kept
+		return save()
+	})
 }
 
 // openStorageDirectory opens exactly one real child directory, without

@@ -67,7 +67,7 @@ func ExpandPath(p string) string {
 	return p
 }
 
-func Load() (*Config, error) {
+func load() (*Config, error) {
 	path, err := Path()
 	if err != nil {
 		return nil, err
@@ -95,7 +95,7 @@ func Load() (*Config, error) {
 	return &cfg, nil
 }
 
-func (c *Config) Save() error {
+func (c *Config) save() error {
 	if err := c.Validate(); err != nil {
 		return err
 	}

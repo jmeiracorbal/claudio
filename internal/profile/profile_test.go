@@ -97,7 +97,7 @@ func TestRenameRejectsPathTraversalName(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := Rename("work", "../escape"); err == nil {
+	if err := Rename(Selection{Name: "work"}, "../escape"); err == nil {
 		t.Fatal("Rename accepted a path-traversal profile name")
 	}
 
@@ -132,7 +132,7 @@ func TestRemoveDeletesStandardProfileWrapper(t *testing.T) {
 	}
 
 	wrapper := filepath.Dir(configDir)
-	if err := Remove("work"); err != nil {
+	if err := Remove(Selection{Name: "work"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -147,4 +147,11 @@ func TestRemoveDeletesStandardProfileWrapper(t *testing.T) {
 	if _, exists := cfg.Profiles["work"]; exists {
 		t.Fatal("removed profile is still registered in config")
 	}
+}
+
+func saveFixture(cfg *config.Config) error {
+	return config.WithRegistry(func(current *config.Config, save func() error) error {
+		*current = *cfg
+		return save()
+	})
 }

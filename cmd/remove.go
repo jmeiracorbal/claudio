@@ -36,7 +36,7 @@ func runRemove(_ *cobra.Command, args []string) error {
 			return nil
 		}
 	}
-	if err := profile.Remove(name); err != nil {
+	if err := profile.Remove(profile.Selection{Name: name}); err != nil {
 		return err
 	}
 	fmt.Printf("Profile %q removed.\n", name)
