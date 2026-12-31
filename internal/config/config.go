@@ -17,7 +17,6 @@ const (
 type Profile struct {
 	ID            string `json:"id"`
 	ConfigDir     string `json:"configDir"`
-	DefaultModel  string `json:"defaultModel,omitempty"`
 	OriginAccount bool   `json:"origin_account,omitempty"`
 }
 
@@ -83,8 +82,9 @@ func load() (*Config, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("parsing config: %w", err)
 	}
-	if cfg.Version == 0 {
-		if err := cfg.migrateLegacy(); err != nil {
+	switch cfg.Version {
+	case 0, 2:
+		if err := cfg.migrate(data); err != nil {
 			return nil, err
 		}
 		return &cfg, nil

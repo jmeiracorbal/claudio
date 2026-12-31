@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-const CurrentVersion = 2
+const CurrentVersion = 3
 
 var profileNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
@@ -227,9 +227,9 @@ func (r Rule) Match(path string) (bool, error) {
 	return matched || path == pattern, nil
 }
 
-// migrateLegacy upgrades a name-keyed registry once, before it is used.
+// migrateIdentity upgrades a name-keyed registry before model migration.
 // Existing names become stable IDs, so valid pins and rules need no rewriting.
-func (c *Config) migrateLegacy() error {
+func (c *Config) migrateIdentity() error {
 	if c.Profiles == nil {
 		return fmt.Errorf("missing profiles map")
 	}
@@ -243,6 +243,5 @@ func (c *Config) migrateLegacy() error {
 		p.ID = name
 		c.Profiles[name] = p
 	}
-	c.Version = CurrentVersion
-	return c.save()
+	return nil
 }

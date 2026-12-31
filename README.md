@@ -157,7 +157,7 @@ claudio model personal          # show current default
 claudio model personal --unset  # remove the default
 ```
 
-When a profile has a default model set, claudio prepends `--model <model>` every time it launches Claude with that profile. If you pass `--model` yourself, your value takes precedence.
+The command reads and writes the `model` field in the profile's native Claude Code `settings.json`, the same setting used by `/model`. All launch paths leave model selection to Claude Code. Project and managed settings and explicit session arguments such as `--model` retain Claude Code's native precedence. The value shown by `claudio model` and `claudio status <name>` is the user-scope default, not the effective model for a particular session. Existing Claudio defaults migrate automatically unless the native setting conflicts; in that case reconcile the two values before upgrading.
 
 ## Profiles
 
@@ -178,7 +178,7 @@ claudio exec work -- npx skills add <owner/repo> -g
 claudio exec work -- mnemo setup refresh --agent=claudecode
 ```
 
-All profile launches, including `exec`, replace any inherited `CLAUDE_CONFIG_DIR` and remove inherited Anthropic, Claude OAuth, model/provider routing and known cloud credential-selector variables (for example `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` and `AWS_PROFILE`). Configure Claude authentication and provider selection in the profile's native Claude Code settings or login flow, not in the launching shell. Claudio does not modify those settings. `claudio doctor` reports excluded variable names without their values.
+All profile launches, including `exec`, replace any inherited `CLAUDE_CONFIG_DIR` and remove inherited Anthropic, Claude OAuth, model/provider routing and known cloud credential-selector variables (for example `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` and `AWS_PROFILE`). Configure Claude authentication and provider selection in the profile's native Claude Code settings or login flow, not in the launching shell. Claudio does not modify those authentication or provider settings. `claudio doctor` reports excluded variable names without their values.
 
 Other environment variables, including ordinary development tools and proxy settings, remain available. This is not a security sandbox: provider SDKs can still use shared credential stores, and Claude Code continues to apply project and managed settings.
 

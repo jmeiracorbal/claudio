@@ -45,6 +45,5 @@ func runRun(_ *cobra.Command, args []string) error {
 		return fmt.Errorf("profile %q not found", name)
 	}
 	configDir := config.ExpandPath(p.ConfigDir)
-	claudeArgs = launcher.WithModel(p.DefaultModel, claudeArgs)
 	return launcher.Launch(configDir, claudeArgs)
 }
