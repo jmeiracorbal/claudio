@@ -18,6 +18,9 @@ func TestMigratePreservesDirectoriesAndReferences(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(home, ".claudio", "profiles", "work", "claude"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	legacy := []byte(`{"profiles":{"work":{"configDir":"~/.claudio/profiles/work/claude","defaultModel":"sonnet","origin_account":true}},"rules":[{"path":"/work/**","profile":"work"}]}`)
 	if err := os.WriteFile(path, legacy, 0600); err != nil {
 		t.Fatal(err)
@@ -25,13 +28,16 @@ func TestMigratePreservesDirectoriesAndReferences(t *testing.T) {
 	want := &Config{
 		Version: CurrentVersion,
 		Profiles: map[string]Profile{"work": {
-			ID: "work", ConfigDir: "~/.claudio/profiles/work/claude", DefaultModel: "sonnet", OriginAccount: true,
+			ID: "work", ConfigDir: "~/.claudio/profiles/work/claude", OriginAccount: true,
 		}},
 		Rules: []Rule{{Path: "/work/**", Profile: "work"}},
 	}
 	got, err := Load()
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("migrated registry = %+v, %v; want %+v", got, err, want)
+	}
+	if model, err := ProfileModel(got.Profiles["work"]); err != nil || model != "sonnet" {
+		t.Fatalf("migrated native model = %q, %v", model, err)
 	}
 	before, err := os.ReadFile(path)
 	if err != nil {

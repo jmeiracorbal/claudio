@@ -83,7 +83,11 @@ func runStatus(_ *cobra.Command, args []string) error {
 			return printStatusJSON(names, reports, len(args) == 1)
 		}
 		if len(args) == 1 {
-			printStatusDetail(cfg, names[0], reports[names[0]], active, reason)
+			value, err := config.ProfileModel(cfg.Profiles[names[0]])
+			if err != nil {
+				return err
+			}
+			printStatusDetail(cfg, names[0], reports[names[0]], active, reason, value)
 		} else {
 			printStatusTable(names, reports, active)
 		}
@@ -184,7 +188,7 @@ func printStatusTable(names []string, reports map[string]limits.Report, active s
 	}
 }
 
-func printStatusDetail(cfg *config.Config, name string, r limits.Report, active, reason string) {
+func printStatusDetail(cfg *config.Config, name string, r limits.Report, active, reason, model string) {
 	p := cfg.Profiles[name]
 	configDir := config.ExpandPath(p.ConfigDir)
 
@@ -206,7 +210,7 @@ func printStatusDetail(cfg *config.Config, name string, r limits.Report, active,
 		plan += " (" + r.Tier + ")"
 	}
 	field("plan", plan)
-	field("model", orDefault(p.DefaultModel))
+	field("model", orDefault(model))
 
 	state := string(r.State)
 	switch r.State {

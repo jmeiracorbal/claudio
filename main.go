@@ -38,7 +38,6 @@ func main() {
 				if len(claudeArgs) > 0 && claudeArgs[0] == "--" {
 					claudeArgs = claudeArgs[1:]
 				}
-				claudeArgs = launcher.WithModel(p.DefaultModel, claudeArgs)
 				printLaunchInfo(profileName, configDir)
 				if err := launcher.Launch(configDir, claudeArgs); err != nil {
 					fmt.Fprintln(os.Stderr, "claudio:", err)

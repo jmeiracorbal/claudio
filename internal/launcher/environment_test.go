@@ -171,3 +171,36 @@ func TestProfileCommandRejectsInvalidConfigDirectory(t *testing.T) {
 		}
 	}
 }
+
+func TestCommandLeavesModelSelectionToClaude(t *testing.T) {
+	bin := t.TempDir()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	settingsPath := filepath.Join(dir, "settings.json")
+	const settings = `{"model":"sonnet","env":{"CUSTOM":"value"}}`
+	if err := os.WriteFile(settingsPath, []byte(settings), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("ANTHROPIC_MODEL", "inherited")
+	for _, args := range [][]string{nil, {"--continue"}, {"--model", "opus"}, {"--model=haiku"}} {
+		cmd, err := Command(dir, args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cmd.Args) < 3 || cmd.Args[1] != "--settings" || !slices.Equal(cmd.Args[3:], args) {
+			t.Fatalf("launcher changed model arguments: %v, input %v", cmd.Args, args)
+		}
+		for _, entry := range cmd.Env {
+			if strings.HasPrefix(entry, "ANTHROPIC_MODEL=") {
+				t.Fatal("inherited model override reached the process")
+			}
+		}
+	}
+	got, err := os.ReadFile(settingsPath)
+	if err != nil || string(got) != settings {
+		t.Fatal("launch modified native model settings")
+	}
+}

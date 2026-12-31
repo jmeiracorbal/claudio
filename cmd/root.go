@@ -81,7 +81,6 @@ func runRoot(_ *cobra.Command, _ []string) error {
 
 	p := cfg.Profiles[profileName]
 	configDir := config.ExpandPath(p.ConfigDir)
-	launchArgs := launcher.WithModel(p.DefaultModel, nil)
 	fmt.Fprintf(os.Stderr, "claudio: launching %q (%s)\n", profileName, reason)
-	return launcher.Launch(configDir, launchArgs)
+	return launcher.Launch(configDir, nil)
 }
