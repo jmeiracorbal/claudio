@@ -4,30 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/jmeiracorbal/claudio/internal/credentials"
 )
-
-func TestKeychainService(t *testing.T) {
-	// Name Claude Code gave a real profile's Keychain entry.
-	got := KeychainService("/Users/dankkomcg/.claudio/profiles/personal/claude")
-	if want := "Claude Code-credentials-7bbe3a0b"; got != want {
-		t.Fatalf("KeychainService = %q, want %q", got, want)
-	}
-}
-
-func TestKeychainItemNotFound(t *testing.T) {
-	err := exec.Command("sh", "-c", "exit 44").Run()
-	if !keychainItemNotFound(err) {
-		t.Fatalf("exit 44 was not classified as keychain item not found: %v", err)
-	}
-
-	err = exec.Command("sh", "-c", "exit 1").Run()
-	if keychainItemNotFound(err) {
-		t.Fatalf("exit 1 was classified as keychain item not found: %v", err)
-	}
-}
 
 func TestWindowsPrefersLimits(t *testing.T) {
 	var u usageResponse
@@ -65,52 +46,44 @@ func TestWindowsFallsBackToFixedFields(t *testing.T) {
 	}
 }
 
-func TestProbeWithoutCredentials(t *testing.T) {
-	if r := Probe(context.Background(), t.TempDir()); r.State != StateNone {
-		t.Fatalf("State = %q, want %q", r.State, StateNone)
-	}
+type stubStore struct {
+	value credentials.OAuth
+	err   error
 }
 
-func TestProbeMalformedCredentials(t *testing.T) {
-	dir := writeCredentials(t, `{"claudeAiOauth":`)
-	r := Probe(context.Background(), dir)
-	if r.State != StateCredentialsError {
-		t.Fatalf("State = %q, want %q", r.State, StateCredentialsError)
-	}
-	if r.Error == "" {
-		t.Fatal("credentials error is not exposed")
-	}
+func (s stubStore) Read(context.Context, string) (credentials.OAuth, error) {
+	return s.value, s.err
 }
 
-func TestProbeCredentialsWithoutOAuthToken(t *testing.T) {
-	dir := writeCredentials(t, `{"claudeAiOauth":{"subscriptionType":"pro"}}`)
-	r := Probe(context.Background(), dir)
-	if r.State != StateCredentialsError {
-		t.Fatalf("State = %q, want %q", r.State, StateCredentialsError)
-	}
-	if r.Error == "" {
-		t.Fatal("missing OAuth token error is not exposed")
-	}
+func (s stubStore) CheckRemoval(context.Context, string) error {
+	return s.err
 }
 
-func TestProbeCredentialsReadFailure(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, ".credentials.json"), 0700); err != nil {
-		t.Fatal(err)
-	}
-
-	r := Probe(context.Background(), dir)
-	if r.State != StateCredentialsError {
-		t.Fatalf("State = %q, want %q", r.State, StateCredentialsError)
-	}
-	if r.Error == "" {
-		t.Fatal("credentials read error is not exposed")
+func TestProbeCredentialErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want State
+	}{
+		{"missing", credentials.ErrNotFound, StateNone},
+		{"denied", os.ErrPermission, StateCredentialsError},
+		{"invalid", os.ErrInvalid, StateCredentialsError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := probe(context.Background(), stubStore{err: tc.err}, t.TempDir(), Report{FetchedAt: time.Now()})
+			if r.State != tc.want {
+				t.Fatalf("State = %q, want %q", r.State, tc.want)
+			}
+			if tc.want == StateCredentialsError && r.Error == "" {
+				t.Fatal("credentials error not exposed")
+			}
+		})
 	}
 }
 
 func TestProbeExpiredTokenSkipsRequest(t *testing.T) {
-	dir := writeCredentials(t, `{"claudeAiOauth": {"accessToken": "x", "expiresAt": 1000, "subscriptionType": "pro"}}`)
-	r := Probe(context.Background(), dir)
+	store := stubStore{value: credentials.OAuth{AccessToken: "x", ExpiresAt: 1000, SubscriptionType: "pro"}}
+	r := probe(context.Background(), store, t.TempDir(), Report{FetchedAt: time.Now()})
 	if r.State != StateExpired || r.Plan != "pro" {
 		t.Fatalf("report = %+v", r)
 	}
@@ -121,13 +94,4 @@ func mustUnmarshal(t *testing.T, s string, v any) {
 	if err := json.Unmarshal([]byte(s), v); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func writeCredentials(t *testing.T, s string) string {
-	t.Helper()
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, ".credentials.json"), []byte(s), 0600); err != nil {
-		t.Fatal(err)
-	}
-	return dir
 }

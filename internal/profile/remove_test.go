@@ -1,13 +1,16 @@
 package profile
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/jmeiracorbal/claudio/internal/config"
+	"github.com/jmeiracorbal/claudio/internal/credentials"
 )
 
 func removalFixture(t *testing.T) (*config.Config, config.Profile) {
@@ -193,5 +196,68 @@ func TestRemoveMigratedProfileUsesOriginalIdentity(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Dir(dir)); !os.IsNotExist(err) {
 		t.Fatalf("original profile wrapper still present: %v", err)
+	}
+}
+
+type removalStore struct {
+	check func(string) error
+}
+
+func (s removalStore) Read(context.Context, string) (credentials.OAuth, error) {
+	return credentials.OAuth{}, credentials.ErrNotFound
+}
+
+func (s removalStore) CheckRemoval(_ context.Context, dir string) error {
+	return s.check(dir)
+}
+
+func TestRemoveRetainsProfileWhenCredentialOwnershipUnverified(t *testing.T) {
+	cfg, p := removalFixture(t)
+	marker := writeRemovalMarker(t, p.ConfigDir)
+	store := removalStore{check: func(dir string) error {
+		if dir != p.ConfigDir {
+			t.Fatalf("credential check used a different profile: %s", dir)
+		}
+		return credentials.ErrOwnershipUnverified
+	}}
+	if err := remove(Selection{Name: "work"}, store); !errors.Is(err, credentials.ErrOwnershipUnverified) {
+		t.Fatalf("ambiguous credentials were ignored: %v", err)
+	}
+	assertRemovalMarker(t, marker)
+	after, err := config.Load()
+	if err != nil || !reflect.DeepEqual(cfg, after) {
+		t.Fatalf("rejected removal changed registry: %v", err)
+	}
+}
+
+func TestRemoveChecksCredentialsEvenWhenStorageMissing(t *testing.T) {
+	cfg, p := removalFixture(t)
+	if err := os.RemoveAll(filepath.Dir(p.ConfigDir)); err != nil {
+		t.Fatal(err)
+	}
+	store := removalStore{check: func(string) error {
+		return os.ErrPermission
+	}}
+	if err := remove(Selection{Name: "work"}, store); !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("credential access error ignored: %v", err)
+	}
+	after, err := config.Load()
+	if err != nil || !reflect.DeepEqual(cfg, after) {
+		t.Fatalf("rejected removal changed registry: %v", err)
+	}
+}
+
+func TestRemoveDeletesFileCredentialsWithManagedStorage(t *testing.T) {
+	_, p := removalFixture(t)
+	path := filepath.Join(p.ConfigDir, ".credentials.json")
+	if err := os.WriteFile(path, []byte("synthetic"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	store := removalStore{check: func(string) error { return nil }}
+	if err := remove(Selection{Name: "work"}, store); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("managed credentials remain: %v", err)
 	}
 }

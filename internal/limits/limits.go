@@ -2,25 +2,17 @@ package limits
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"time"
+
+	"github.com/jmeiracorbal/claudio/internal/credentials"
 )
 
 const (
-	usageURL                     = "https://api.anthropic.com/api/oauth/usage"
-	oauthBeta                    = "oauth-2025-04-20"
-	keychainBase                 = "Claude Code-credentials"
-	keychainTimeout              = 4 * time.Second
-	keychainItemNotFoundExitCode = 44 // errSecItemNotFound (-25300) returned by security(1)
+	usageURL  = "https://api.anthropic.com/api/oauth/usage"
+	oauthBeta = "oauth-2025-04-20"
 )
 
 // State summarizes whether a profile's usage could be read.
@@ -74,95 +66,34 @@ func (r Report) Window(group string) *Window {
 	return nil
 }
 
-type credentials struct {
-	ClaudeAiOauth struct {
-		AccessToken      string `json:"accessToken"`
-		ExpiresAt        int64  `json:"expiresAt"`
-		SubscriptionType string `json:"subscriptionType"`
-		RateLimitTier    string `json:"rateLimitTier"`
-	} `json:"claudeAiOauth"`
-}
-
-// KeychainService is the macOS Keychain service Claude Code stores the
-// credentials of a CLAUDE_CONFIG_DIR under: the first 8 hex chars of the
-// sha256 of the directory, exactly as passed in the environment.
-func KeychainService(configDir string) string {
-	sum := sha256.Sum256([]byte(configDir))
-	return keychainBase + "-" + hex.EncodeToString(sum[:])[:8]
-}
-
-var errCredentialsNotFound = errors.New("credentials not found")
-
-// readCredentials returns the stored OAuth credentials: the credentials file
-// where Claude Code uses one (Linux), otherwise the macOS Keychain.
-//
-// A missing credential store is reported with errCredentialsNotFound. Any
-// existing-but-unreadable, malformed or incomplete credential store remains a
-// real error so status does not misreport it as "not logged in".
-func readCredentials(configDir string) (*credentials, error) {
-	path := filepath.Join(configDir, ".credentials.json")
-	data, err := os.ReadFile(path)
-	switch {
-	case err == nil:
-		return parseCredentials(data)
-	case !os.IsNotExist(err):
-		return nil, fmt.Errorf("reading credentials file %s: %w", path, err)
-	case runtime.GOOS != "darwin":
-		return nil, errCredentialsNotFound
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), keychainTimeout)
-	defer cancel()
-
-	data, err = exec.CommandContext(ctx, "security", "find-generic-password", "-s", KeychainService(configDir), "-w").Output()
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("reading macOS Keychain: %w", ctx.Err())
-		}
-		if keychainItemNotFound(err) {
-			return nil, errCredentialsNotFound
-		}
-		return nil, fmt.Errorf("reading macOS Keychain: %w", err)
-	}
-	return parseCredentials(data)
-}
-
-func keychainItemNotFound(err error) bool {
-	var exitErr *exec.ExitError
-	return errors.As(err, &exitErr) && exitErr.ExitCode() == keychainItemNotFoundExitCode
-}
-
-func parseCredentials(data []byte) (*credentials, error) {
-	var c credentials
-	if err := json.Unmarshal(data, &c); err != nil {
-		return nil, fmt.Errorf("parsing credentials: %w", err)
-	}
-	if c.ClaudeAiOauth.AccessToken == "" {
-		return nil, fmt.Errorf("credentials contain no OAuth token")
-	}
-	return &c, nil
-}
-
 // Probe reads the profile's credentials and asks Anthropic for its current
 // usage. It never refreshes the token: that is Claude Code's job.
 func Probe(ctx context.Context, configDir string) Report {
 	now := time.Now()
 	r := Report{FetchedAt: now}
 
-	c, err := readCredentials(configDir)
+	store, err := credentials.Native()
 	if err != nil {
-		if errors.Is(err, errCredentialsNotFound) {
+		r.State, r.Error = StateCredentialsError, err.Error()
+		return r
+	}
+	return probe(ctx, store, configDir, r)
+}
+
+func probe(ctx context.Context, store credentials.Store, configDir string, r Report) Report {
+	o, err := store.Read(ctx, configDir)
+	if err != nil {
+		if errors.Is(err, credentials.ErrNotFound) {
 			r.State = StateNone
 			return r
 		}
 		r.State, r.Error = StateCredentialsError, err.Error()
 		return r
 	}
-	o := c.ClaudeAiOauth
 	r.Plan, r.Tier = o.SubscriptionType, o.RateLimitTier
 	if o.ExpiresAt > 0 {
 		r.TokenExpiresAt = time.UnixMilli(o.ExpiresAt)
-		if r.TokenExpiresAt.Before(now) {
+		if r.TokenExpiresAt.Before(r.FetchedAt) {
 			r.State = StateExpired
 			return r
 		}

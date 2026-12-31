@@ -1,17 +1,27 @@
 package profile
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 
 	"github.com/jmeiracorbal/claudio/internal/config"
+	"github.com/jmeiracorbal/claudio/internal/credentials"
 )
 
 // Remove deletes only the storage assigned to the registered identity. Custom
 // directories are not owned by Claudio and must never be deleted by it.
 func Remove(target Selection) error {
+	store, err := credentials.Native()
+	if err != nil {
+		return err
+	}
+	return remove(target, store)
+}
+
+func remove(target Selection, store credentials.Store) error {
 	name := target.Name
 	return config.WithRegistry(func(cfg *config.Config, save func() error) (err error) {
 		home, err := os.UserHomeDir()
@@ -51,7 +61,9 @@ func Remove(target Selection) error {
 		if config.ExpandPath(p.ConfigDir) != expected {
 			return fmt.Errorf("profile %q does not use its managed storage; refusing to remove its directory", name)
 		}
-		if err := removeStorage(registry, p.ID); err != nil {
+		if err := removeStorage(registry, p.ID, func() error {
+			return store.CheckRemoval(context.Background(), expected)
+		}); err != nil {
 			return err
 		}
 
@@ -98,15 +110,21 @@ func openStorageDirectory(parent *os.Root, name string) (*os.Root, error) {
 // removeStorage uses directory handles for traversal and recursive removal.
 // The profile wrapper may contain only its Claude configuration. Unexpected
 // siblings are rejected before deleting anything, rather than abandoned.
-func removeStorage(registry *os.Root, id string) (err error) {
+func removeStorage(registry *os.Root, id string, checkCredentials func() error) (err error) {
 	profiles, err := openStorageDirectory(registry, "profiles")
-	if err != nil || profiles == nil {
+	if err != nil {
 		return err
+	}
+	if profiles == nil {
+		return checkCredentials()
 	}
 	defer func() { err = errors.Join(err, profiles.Close()) }()
 	wrapper, err := openStorageDirectory(profiles, id)
-	if err != nil || wrapper == nil {
+	if err != nil {
 		return err
+	}
+	if wrapper == nil {
+		return checkCredentials()
 	}
 	defer func() { err = errors.Join(err, wrapper.Close()) }()
 
@@ -118,6 +136,9 @@ func removeStorage(registry *os.Root, id string) (err error) {
 		if entry.Name() != "claude" || !entry.IsDir() {
 			return fmt.Errorf("unexpected entry in profile storage: %s", entry.Name())
 		}
+	}
+	if err := checkCredentials(); err != nil {
+		return err
 	}
 	if err := wrapper.RemoveAll("claude"); err != nil {
 		return fmt.Errorf("removing profile directory: %w", err)

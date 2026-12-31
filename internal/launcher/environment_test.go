@@ -13,6 +13,7 @@ import (
 func TestFilterEnvironmentContract(t *testing.T) {
 	excluded := []string{
 		"CLAUDE_CONFIG_DIR",
+		"CLAUDE_SECURESTORAGE_CONFIG_DIR",
 		"ANTHROPIC_API_KEY",
 		"ANTHROPIC_AUTH_TOKEN",
 		"ANTHROPIC_BASE_URL",
